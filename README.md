@@ -43,17 +43,6 @@ Official E-commerce platform for **Aura Fragrance World** (*CSE 3391: Web Engine
 
 ---
 
-## ⚙️ Quick Start (Backend Server)
-
-`ash
-cd backend
-pip install -r requirements.txt
-uvicorn main:app --reload
-`
-Open **http://127.0.0** in your browser to test all endpoints.
-
----
-
 ## 👥 Team Contributors (MiniBytes)
 - **Md. Abu Nayem** — *Frontend Developer* (Frontend-developer)
 - **Musaffa (ID: 24103069)** — *Backend & Database Developer* (Backend-&-Database-Developer)
