@@ -1,4 +1,4 @@
-﻿# 🌸 Aura Fragrance World — Full-Stack E-Commerce Platform
+﻿# 🌸 Aura Fragrance World - Full-Stack E-Commerce Platform
 
 > **Next.js** • **Python FastAPI** • **PostgreSQL / SQLite** • **SQLAlchemy ORM** • **JWT & RBAC**
 
@@ -55,6 +55,6 @@ Open **http://127.0.0** in your browser to test all endpoints.
 ---
 
 ## 👥 Team Contributors (MiniBytes)
-- **Md. Abu Nayem** — *Frontend Developer* (Frontend-developer)
-- **Musaffa (ID: 24103069)** — *Backend & Database Developer* (Backend-&-Database-Developer)
-- **Polin Islam** — *API & Integration Developer* (Api-And-Testing-Developer)
+- **Md. Abu Nayem** - *Frontend Developer* (Frontend-developer)
+- **Musaffa (ID: 24103069)** - *Backend & Database Developer* (Backend-&-Database-Developer)
+- **Polin Islam** - *API & Integration Developer* (Api-And-Testing-Developer)
