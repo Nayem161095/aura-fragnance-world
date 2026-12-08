@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { loginUser, registerUser } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
@@ -13,28 +14,26 @@ export default function AuthSlider({ initialMode }: AuthSliderProps) {
   const router = useRouter();
   const { refreshUser } = useAuth();
 
-  // Active form mode and continuous sweep direction ("to-left" | "to-right" | null)
   const [mode, setMode] = useState<"login" | "register">(initialMode);
   const [sweepDir, setSweepDir] = useState<"to-left" | "to-right" | null>(null);
 
-  // Login form state
+  // Login state
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [showLoginPassword, setShowLoginPassword] = useState(false);
 
-  // Register form state
+  // Register state
   const [fullName, setFullName] = useState("");
   const [regEmail, setRegEmail] = useState("");
   const [regPassword, setRegPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showRegPassword, setShowRegPassword] = useState(false);
 
-  // Shared feedback state
+  // Feedback state
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Runs ONE continuous 850ms GPU sweep; swaps the form right at 390ms while covered
   const handleSwitchMode = useCallback(
     (nextMode: "login" | "register") => {
       if (sweepDir !== null || nextMode === mode) return;
@@ -43,7 +42,6 @@ export default function AuthSlider({ initialMode }: AuthSliderProps) {
       setSuccess("");
       setSweepDir(nextMode === "register" ? "to-left" : "to-right");
 
-      // Midpoint (46% of 850ms ≈ 390ms): card is 100% covered by the dark blade
       setTimeout(() => {
         setMode(nextMode);
         window.history.replaceState(
@@ -53,7 +51,6 @@ export default function AuthSlider({ initialMode }: AuthSliderProps) {
         );
       }, 390);
 
-      // Clear animation class right when the 850ms sweep finishes
       setTimeout(() => {
         setSweepDir(null);
       }, 860);
@@ -61,7 +58,6 @@ export default function AuthSlider({ initialMode }: AuthSliderProps) {
     [mode, sweepDir]
   );
 
-  // Listen for Navbar Login/Register clicks so the blade sweeps from the Navbar too
   useEffect(() => {
     function onAuthSwitch(e: Event) {
       const customEvent = e as CustomEvent<"login" | "register">;
@@ -111,7 +107,12 @@ export default function AuthSlider({ initialMode }: AuthSliderProps) {
     setError("");
     setSuccess("");
 
-    if (!fullName.trim() || !regEmail.trim() || !regPassword || !confirmPassword) {
+    if (
+      !fullName.trim() ||
+      !regEmail.trim() ||
+      !regPassword ||
+      !confirmPassword
+    ) {
       setError("Please fill in all fields.");
       return;
     }
@@ -147,7 +148,6 @@ export default function AuthSlider({ initialMode }: AuthSliderProps) {
     }
   }
 
-  // Pick the GPU transform/keyframe class for the diagonal charcoal blade
   const bladeClass =
     sweepDir === "to-left"
       ? "blade-sweep-left"
@@ -158,21 +158,21 @@ export default function AuthSlider({ initialMode }: AuthSliderProps) {
           : "blade-rest-left";
 
   return (
-    <main className="flex-1 bg-[#0D0A08] flex items-center justify-center px-4 py-10 md:py-14">
-      <div className="relative w-full max-w-4xl min-h-[580px] rounded-2xl overflow-hidden bg-[#FDFBF7] border border-[#C8A97E]/40 shadow-[0_24px_80px_rgba(0,0,0,0.6)]">
+    <main className="flex-1 bg-[#3E2A1F] flex items-center justify-center px-4 py-10 md:py-14">
+      <div className="relative w-full max-w-4xl min-h-[580px] rounded-2xl overflow-hidden bg-[#FFF6E8] border border-[#D9A870]/50 shadow-[0_24px_80px_rgba(0,0,0,0.45)]">
         {/* Mobile compact header */}
-        <div className="md:hidden bg-charcoal text-ivory px-6 py-5 border-b border-gold/40">
-          <p className="text-[10px] uppercase tracking-[0.25em] text-gold mb-1">
+        <div className="md:hidden bg-[#3E2A1F] text-[#FFF6E8] px-6 py-5 border-b border-[#D9A870]/45">
+          <p className="text-[10px] uppercase tracking-[0.25em] text-[#D9A870] mb-1">
             Aura Fragrance World
           </p>
           <h2 className="font-serif text-2xl">
             {mode === "login" ? (
               <>
-                Welcome <em className="text-gold">back.</em>
+                Welcome <em className="text-[#F4D9B6]">back.</em>
               </>
             ) : (
               <>
-                Begin your <em className="text-gold">signature.</em>
+                Begin your <em className="text-[#F4D9B6]">signature.</em>
               </>
             )}
           </h2>
@@ -189,10 +189,10 @@ export default function AuthSlider({ initialMode }: AuthSliderProps) {
                 : "hidden md:flex md:opacity-0 md:translate-y-2 md:pointer-events-none"
             }`}
           >
-            <h1 className="font-serif text-3xl font-semibold text-charcoal mb-1">
+            <h1 className="font-serif text-3xl font-semibold text-[#3E2A1F] mb-1">
               Sign in
             </h1>
-            <div className="w-10 h-0.5 bg-gold mb-6" />
+            <div className="w-10 h-0.5 bg-[#D9A870] mb-6" />
 
             {mode === "login" && error && (
               <div
@@ -207,7 +207,7 @@ export default function AuthSlider({ initialMode }: AuthSliderProps) {
               <div>
                 <label
                   htmlFor="login-email"
-                  className="block text-xs uppercase tracking-[0.15em] text-bronze font-medium mb-1"
+                  className="block text-xs uppercase tracking-[0.15em] text-[#A0673A] font-medium mb-1"
                 >
                   Email Address
                 </label>
@@ -218,14 +218,14 @@ export default function AuthSlider({ initialMode }: AuthSliderProps) {
                   onChange={(e) => setLoginEmail(e.target.value)}
                   disabled={isSubmitting}
                   placeholder="you@example.com"
-                  className="w-full bg-transparent border-b border-bronze/40 py-2 text-charcoal placeholder:text-ink/40 focus:outline-none focus:border-gold transition disabled:opacity-60"
+                  className="w-full bg-transparent border-b border-[#A0673A]/45 py-2 text-[#3E2A1F] placeholder:text-[#6B4426]/45 focus:outline-none focus:border-[#3E2A1F] transition disabled:opacity-60"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="login-password"
-                  className="block text-xs uppercase tracking-[0.15em] text-bronze font-medium mb-1"
+                  className="block text-xs uppercase tracking-[0.15em] text-[#A0673A] font-medium mb-1"
                 >
                   Password
                 </label>
@@ -237,7 +237,7 @@ export default function AuthSlider({ initialMode }: AuthSliderProps) {
                     onChange={(e) => setLoginPassword(e.target.value)}
                     disabled={isSubmitting}
                     placeholder="Enter your password"
-                    className="w-full bg-transparent border-b border-bronze/40 py-2 pr-14 text-charcoal placeholder:text-ink/40 focus:outline-none focus:border-gold transition disabled:opacity-60"
+                    className="w-full bg-transparent border-b border-[#A0673A]/45 py-2 pr-14 text-[#3E2A1F] placeholder:text-[#6B4426]/45 focus:outline-none focus:border-[#3E2A1F] transition disabled:opacity-60"
                   />
                   <button
                     type="button"
@@ -245,28 +245,38 @@ export default function AuthSlider({ initialMode }: AuthSliderProps) {
                     aria-label={
                       showLoginPassword ? "Hide password" : "Show password"
                     }
-                    className="absolute right-0 top-2 text-xs font-medium text-bronze hover:text-charcoal transition cursor-pointer"
+                    className="absolute right-0 top-2 text-xs font-medium text-[#A0673A] hover:text-[#3E2A1F] transition cursor-pointer"
                   >
                     {showLoginPassword ? "Hide" : "Show"}
                   </button>
                 </div>
               </div>
 
+              {/* Forgot Password Link */}
+              <div className="flex justify-end -mt-2">
+                <Link
+                  href="/forgot-password"
+                  className="text-xs font-medium text-[#A0673A] hover:text-[#3E2A1F] underline underline-offset-4 transition"
+                >
+                  Forgot password?
+                </Link>
+              </div>
+
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full mt-2 bg-charcoal text-cream border border-gold/40 py-3 rounded-full text-sm uppercase tracking-[0.15em] font-semibold hover:bg-gold hover:text-charcoal active:scale-[0.99] transition disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+                className="w-full mt-2 bg-[#3E2A1F] text-[#FFF6E8] border border-[#D9A870]/45 py-3 rounded-full text-sm uppercase tracking-[0.15em] font-semibold hover:bg-[#6B4426] active:scale-[0.99] transition disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
               >
                 {isSubmitting ? "Signing In..." : "Sign In"}
               </button>
             </form>
 
-            <p className="mt-6 text-sm text-ink">
+            <p className="mt-6 text-sm text-[#6B4426]">
               New to Aura Fragrance World?{" "}
               <button
                 type="button"
                 onClick={() => handleSwitchMode("register")}
-                className="font-semibold text-charcoal underline decoration-gold underline-offset-4 hover:text-bronze transition cursor-pointer"
+                className="font-semibold text-[#3E2A1F] underline decoration-[#D9A870] underline-offset-4 hover:text-[#A0673A] transition cursor-pointer"
               >
                 Create an account
               </button>
@@ -282,10 +292,10 @@ export default function AuthSlider({ initialMode }: AuthSliderProps) {
                 : "hidden md:flex md:opacity-0 md:translate-y-2 md:pointer-events-none"
             }`}
           >
-            <h1 className="font-serif text-3xl font-semibold text-charcoal mb-1">
+            <h1 className="font-serif text-3xl font-semibold text-[#3E2A1F] mb-1">
               Create account
             </h1>
-            <div className="w-10 h-0.5 bg-gold mb-6" />
+            <div className="w-10 h-0.5 bg-[#D9A870] mb-6" />
 
             {mode === "register" && error && (
               <div
@@ -309,7 +319,7 @@ export default function AuthSlider({ initialMode }: AuthSliderProps) {
               <div>
                 <label
                   htmlFor="reg-fullname"
-                  className="block text-xs uppercase tracking-[0.15em] text-bronze font-medium mb-1"
+                  className="block text-xs uppercase tracking-[0.15em] text-[#A0673A] font-medium mb-1"
                 >
                   Full Name
                 </label>
@@ -320,14 +330,14 @@ export default function AuthSlider({ initialMode }: AuthSliderProps) {
                   onChange={(e) => setFullName(e.target.value)}
                   disabled={isSubmitting}
                   placeholder="e.g. Arif Rahman"
-                  className="w-full bg-transparent border-b border-bronze/40 py-2 text-charcoal placeholder:text-ink/40 focus:outline-none focus:border-gold transition disabled:opacity-60"
+                  className="w-full bg-transparent border-b border-[#A0673A]/45 py-2 text-[#3E2A1F] placeholder:text-[#6B4426]/45 focus:outline-none focus:border-[#3E2A1F] transition disabled:opacity-60"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="reg-email"
-                  className="block text-xs uppercase tracking-[0.15em] text-bronze font-medium mb-1"
+                  className="block text-xs uppercase tracking-[0.15em] text-[#A0673A] font-medium mb-1"
                 >
                   Email Address
                 </label>
@@ -338,14 +348,14 @@ export default function AuthSlider({ initialMode }: AuthSliderProps) {
                   onChange={(e) => setRegEmail(e.target.value)}
                   disabled={isSubmitting}
                   placeholder="you@example.com"
-                  className="w-full bg-transparent border-b border-bronze/40 py-2 text-charcoal placeholder:text-ink/40 focus:outline-none focus:border-gold transition disabled:opacity-60"
+                  className="w-full bg-transparent border-b border-[#A0673A]/45 py-2 text-[#3E2A1F] placeholder:text-[#6B4426]/45 focus:outline-none focus:border-[#3E2A1F] transition disabled:opacity-60"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="reg-password"
-                  className="block text-xs uppercase tracking-[0.15em] text-bronze font-medium mb-1"
+                  className="block text-xs uppercase tracking-[0.15em] text-[#A0673A] font-medium mb-1"
                 >
                   Password
                 </label>
@@ -357,7 +367,7 @@ export default function AuthSlider({ initialMode }: AuthSliderProps) {
                     onChange={(e) => setRegPassword(e.target.value)}
                     disabled={isSubmitting}
                     placeholder="Use 8 characters or more"
-                    className="w-full bg-transparent border-b border-bronze/40 py-2 pr-14 text-charcoal placeholder:text-ink/40 focus:outline-none focus:border-gold transition disabled:opacity-60"
+                    className="w-full bg-transparent border-b border-[#A0673A]/45 py-2 pr-14 text-[#3E2A1F] placeholder:text-[#6B4426]/45 focus:outline-none focus:border-[#3E2A1F] transition disabled:opacity-60"
                   />
                   <button
                     type="button"
@@ -365,7 +375,7 @@ export default function AuthSlider({ initialMode }: AuthSliderProps) {
                     aria-label={
                       showRegPassword ? "Hide password" : "Show password"
                     }
-                    className="absolute right-0 top-2 text-xs font-medium text-bronze hover:text-charcoal transition cursor-pointer"
+                    className="absolute right-0 top-2 text-xs font-medium text-[#A0673A] hover:text-[#3E2A1F] transition cursor-pointer"
                   >
                     {showRegPassword ? "Hide" : "Show"}
                   </button>
@@ -375,7 +385,7 @@ export default function AuthSlider({ initialMode }: AuthSliderProps) {
               <div>
                 <label
                   htmlFor="reg-confirm"
-                  className="block text-xs uppercase tracking-[0.15em] text-bronze font-medium mb-1"
+                  className="block text-xs uppercase tracking-[0.15em] text-[#A0673A] font-medium mb-1"
                 >
                   Confirm Password
                 </label>
@@ -386,25 +396,25 @@ export default function AuthSlider({ initialMode }: AuthSliderProps) {
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   disabled={isSubmitting}
                   placeholder="Re-enter your password"
-                  className="w-full bg-transparent border-b border-bronze/40 py-2 text-charcoal placeholder:text-ink/40 focus:outline-none focus:border-gold transition disabled:opacity-60"
+                  className="w-full bg-transparent border-b border-[#A0673A]/45 py-2 text-[#3E2A1F] placeholder:text-[#6B4426]/45 focus:outline-none focus:border-[#3E2A1F] transition disabled:opacity-60"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full mt-2 bg-charcoal text-cream border border-gold/40 py-3 rounded-full text-sm uppercase tracking-[0.15em] font-semibold hover:bg-gold hover:text-charcoal active:scale-[0.99] transition disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+                className="w-full mt-2 bg-[#3E2A1F] text-[#FFF6E8] border border-[#D9A870]/45 py-3 rounded-full text-sm uppercase tracking-[0.15em] font-semibold hover:bg-[#6B4426] active:scale-[0.99] transition disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
               >
                 {isSubmitting ? "Creating Account..." : "Create Account"}
               </button>
             </form>
 
-            <p className="mt-6 text-sm text-ink">
+            <p className="mt-6 text-sm text-[#6B4426]">
               Already have an account?{" "}
               <button
                 type="button"
                 onClick={() => handleSwitchMode("login")}
-                className="font-semibold text-charcoal underline decoration-gold underline-offset-4 hover:text-bronze transition cursor-pointer"
+                className="font-semibold text-[#3E2A1F] underline decoration-[#D9A870] underline-offset-4 hover:text-[#A0673A] transition cursor-pointer"
               >
                 Sign in
               </button>
@@ -412,10 +422,10 @@ export default function AuthSlider({ initialMode }: AuthSliderProps) {
           </section>
         </div>
 
-        {/* GPU-ACCELERATED DIAGONAL CHARCOAL BLADE */}
+        {/* GPU-ACCELERATED DIAGONAL ESPRESSO BLADE */}
         <div
           aria-hidden="true"
-          className={`hidden md:block absolute -top-[8%] -bottom-[8%] -left-[6%] w-[112%] z-10 bg-charcoal border-x-2 border-gold/65 shadow-[0_0_50px_rgba(28,25,23,0.45)] will-change-transform ${bladeClass}`}
+          className={`hidden md:block absolute -top-[8%] -bottom-[8%] -left-[6%] w-[112%] z-10 bg-[#3E2A1F] border-x-2 border-[#D9A870]/70 shadow-[0_0_50px_rgba(62,42,31,0.5)] will-change-transform ${bladeClass}`}
         />
 
         {/* CENTERED EDITORIAL TEXT — RIGHT HALF (Login Mode) */}
@@ -426,14 +436,14 @@ export default function AuthSlider({ initialMode }: AuthSliderProps) {
           }`}
         >
           <div className="max-w-xs">
-            <p className="text-[11px] uppercase tracking-[0.28em] text-gold mb-3">
+            <p className="text-[11px] uppercase tracking-[0.28em] text-[#D9A870] mb-3">
               Aura Fragrance World
             </p>
-            <h2 className="font-serif text-4xl leading-tight text-ivory mb-4">
+            <h2 className="font-serif text-4xl leading-tight text-[#FFF6E8] mb-4">
               Welcome <br />
-              <em className="text-cream font-normal">back.</em>
+              <em className="text-[#F4D9B6] font-normal">back.</em>
             </h2>
-            <p className="text-sm text-ivory/75 leading-relaxed">
+            <p className="text-sm text-[#F4D9B6]/80 leading-relaxed">
               Your saved perfumes, profile details, and order history are right
               where you left them.
             </p>
@@ -450,14 +460,14 @@ export default function AuthSlider({ initialMode }: AuthSliderProps) {
           }`}
         >
           <div className="max-w-xs">
-            <p className="text-[11px] uppercase tracking-[0.28em] text-gold mb-3">
+            <p className="text-[11px] uppercase tracking-[0.28em] text-[#D9A870] mb-3">
               Aura Fragrance World
             </p>
-            <h2 className="font-serif text-4xl leading-tight text-ivory mb-4">
+            <h2 className="font-serif text-4xl leading-tight text-[#FFF6E8] mb-4">
               Begin your <br />
-              <em className="text-cream font-normal">signature.</em>
+              <em className="text-[#F4D9B6] font-normal">signature.</em>
             </h2>
-            <p className="text-sm text-ivory/75 leading-relaxed">
+            <p className="text-sm text-[#F4D9B6]/80 leading-relaxed">
               Create your profile to order timeless oud, amber, and evening
               fragrances with ease.
             </p>
