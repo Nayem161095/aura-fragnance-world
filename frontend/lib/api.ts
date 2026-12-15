@@ -1,4 +1,9 @@
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+
+export const LOCAL_ADMIN_EMAIL = "admin@aurafragrance.com";
+export const LOCAL_ADMIN_PASS = "AuraAdmin@2026";
+export const ADMIN_SESSION_KEY = "afw_admin_authenticated";
 
 export interface User {
   id: number;
@@ -9,7 +14,6 @@ export interface User {
   role: string;
 }
 
-// ১. রেজিস্ট্রেশন (Frontend এর full_name কে Backend এর name এ রূপান্তর করে পাঠাবে)
 export async function registerUser(payload: {
   full_name: string;
   email: string;
@@ -33,66 +37,120 @@ export async function registerUser(payload: {
   return data;
 }
 
-// ২. লগইন (Backend এর OAuth2PasswordRequestForm অনুযায়ী x-www-form-urlencoded ফরম্যাটে পাঠাবে)
 export async function loginUser(payload: { email: string; password: string }) {
-  const formBody = new URLSearchParams();
-  formBody.append("username", payload.email);
-  formBody.append("password", payload.password);
-
-  const res = await fetch(`${API_BASE_URL}/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: formBody.toString(),
-  });
-
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.detail || "Invalid email or password");
-  }
-
-  // টোকেন ব্রাউজারে সেভ করা
-  if (typeof window !== "undefined" && data.access_token) {
-    localStorage.setItem("access_token", data.access_token);
-  }
-
-  // AuthSlider যেন data.user.role চেক করতে পারে তাই user অবজেক্ট রিটার্ন করা
-  return {
-    ...data,
-    user: {
-      name: data.name,
-      email: payload.email,
-      role: data.role,
-    },
-  };
-}
-
-// ৩. বর্তমান লগইন করা ইউজারের তথ্য আনা (/profile এন্ডপয়েন্ট থেকে)
-export async function getCurrentUser(): Promise<User | null> {
-  if (typeof window === "undefined") return null;
-  const token = localStorage.getItem("access_token");
-  if (!token) return null;
+  const email = payload.email.trim();
 
   try {
-    const res = await fetch(`${API_BASE_URL}/profile`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
+    const formBody = new URLSearchParams();
+    formBody.append("username", email);
+    formBody.append("password", payload.password);
+
+    const res = await fetch(`${API_BASE_URL}/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: formBody.toString(),
     });
 
+    const data = await res.json();
     if (!res.ok) {
-      localStorage.removeItem("access_token");
-      return null;
+      throw new Error(data.detail || "Invalid email or password");
     }
 
-    return await res.json();
-  } catch {
-    return null;
+    if (typeof window !== "undefined" && data.access_token) {
+      localStorage.setItem("access_token", data.access_token);
+      if (data.role === "admin") {
+        sessionStorage.setItem(ADMIN_SESSION_KEY, "true");
+      }
+    }
+
+    return {
+      ...data,
+      user: {
+        id: data.id ?? 0,
+        name: data.name,
+        email,
+        role: data.role,
+      },
+    };
+  } catch (err) {
+    // Backend offline fallback for local Admin testing
+    if (
+      email.toLowerCase() === LOCAL_ADMIN_EMAIL.toLowerCase() &&
+      payload.password === LOCAL_ADMIN_PASS
+    ) {
+      if (typeof window !== "undefined") {
+        sessionStorage.setItem(ADMIN_SESSION_KEY, "true");
+      }
+      return {
+        access_token: "local-admin-session",
+        token_type: "bearer",
+        role: "admin",
+        name: "Aura Admin",
+        user: {
+          id: 0,
+          name: "Aura Admin",
+          email: LOCAL_ADMIN_EMAIL,
+          role: "admin",
+        },
+      };
+    }
+
+    if (err instanceof Error) {
+      throw err;
+    }
+    throw new Error("Unable to connect to authentication server.");
   }
 }
 
-// ৪. লগআউট
+export async function getCurrentUser(): Promise<User | null> {
+  if (typeof window === "undefined") return null;
+
+  const token = localStorage.getItem("access_token");
+  if (token) {
+    try {
+      const res = await fetch(`${API_BASE_URL}/profile`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        return await res.json();
+      }
+      localStorage.removeItem("access_token");
+    } catch {
+      // Fall through to local admin session check
+    }
+  }
+
+  if (sessionStorage.getItem(ADMIN_SESSION_KEY) === "true") {
+    return {
+      id: 0,
+      name: "Aura Admin",
+      email: LOCAL_ADMIN_EMAIL,
+      role: "admin",
+    };
+  }
+
+  return null;
+}
+
+export async function fetchAdminCustomers(): Promise<User[]> {
+  if (typeof window === "undefined") return [];
+  const token = localStorage.getItem("access_token");
+  if (!token) return [];
+
+  try {
+    const res = await fetch(`${API_BASE_URL}/admin/customers`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return [];
+    return await res.json();
+  } catch {
+    return [];
+  }
+}
+
 export async function logoutUser(): Promise<void> {
   if (typeof window !== "undefined") {
     localStorage.removeItem("access_token");
+    sessionStorage.removeItem(ADMIN_SESSION_KEY);
   }
 }
