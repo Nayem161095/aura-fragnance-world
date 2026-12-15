@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Depends, HTTPException
+﻿from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
@@ -11,7 +11,7 @@ from database import engine, get_db
 
 models.Base.metadata.create_all(bind=engine)
 
-app = FastAPI(title="Aura Fragrance World - Catalog, Brand & Auth API")
+app = FastAPI(title="Aura Fragrance World - Full E-Commerce API")
 
 app.add_middleware(
     CORSMiddleware,
@@ -39,14 +39,28 @@ class ProfileUpdate(BaseModel):
 
 class PerfumeCreate(BaseModel):
     name: str
-    brand_name: str      # e.g., Dior, Chanel, Armaf
-    category_name: str   # e.g., Woody, Floral, Fresh
-    gender: str          # "Men", "Women", or "Unisex"
+    brand_name: str
+    category_name: str
+    gender: str
     price: float
     size_ml: int = 100
     description: Optional[str] = None
     image_url: Optional[str] = None
     stock: int
+
+class PerfumeUpdate(BaseModel):
+    name: Optional[str] = None
+    price: Optional[float] = None
+    stock: Optional[int] = None
+    description: Optional[str] = None
+    image_url: Optional[str] = None
+
+class CartAdd(BaseModel):
+    perfume_id: int
+    quantity: int = 1
+
+class OrderCheckout(BaseModel):
+    shipping_address: str
 
 # ================= AUTH & RBAC =================
 def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)):
@@ -113,7 +127,7 @@ def update_profile(data: ProfileUpdate, db: Session = Depends(get_db), current_u
     db.commit()
     return {"message": "Profile updated successfully"}
 
-# ================= 2. PUBLIC STOREFRONT (CATEGORY, BRAND, MEN/WOMEN) =================
+# ================= 2. PUBLIC STOREFRONT =================
 @app.get("/categories", tags=["Public Store"])
 def get_all_categories(db: Session = Depends(get_db)):
     return db.query(models.Category).all()
@@ -126,11 +140,10 @@ def get_all_brands(db: Session = Depends(get_db)):
 def get_products(
     category: Optional[str] = None,
     brand: Optional[str] = None,
-    gender: Optional[str] = None,  # e.g., Men, Women, Unisex
+    gender: Optional[str] = None,
     db: Session = Depends(get_db)
 ):
     query = db.query(models.Perfume)
-    
     if category:
         query = query.join(models.Category).filter(models.Category.name.ilike(category))
     if brand:
@@ -155,7 +168,6 @@ def get_products(
         for p in perfumes
     ]
 
-# Shortcut endpoints to view Men or Women perfumes separately
 @app.get("/products/men", tags=["Public Store"])
 def get_men_perfumes(db: Session = Depends(get_db)):
     return get_products(gender="Men", db=db)
@@ -164,14 +176,116 @@ def get_men_perfumes(db: Session = Depends(get_db)):
 def get_women_perfumes(db: Session = Depends(get_db)):
     return get_products(gender="Women", db=db)
 
-# ================= 3. ADMIN PANEL (ADD & MANAGE PERFUMES) =================
+# ================= 3. SHOPPING CART & CHECKOUT =================
+@app.post("/cart", tags=["Cart & Orders"])
+def add_to_cart(item: CartAdd, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    perfume = db.query(models.Perfume).filter(models.Perfume.id == item.perfume_id).first()
+    if not perfume:
+        raise HTTPException(status_code=404, detail="Perfume not found")
+    if perfume.stock < item.quantity:
+        raise HTTPException(status_code=400, detail="Insufficient stock available")
+
+    existing = db.query(models.CartItem).filter(
+        models.CartItem.user_id == current_user.id,
+        models.CartItem.perfume_id == item.perfume_id
+    ).first()
+
+    if existing:
+        existing.quantity += item.quantity
+    else:
+        new_item = models.CartItem(user_id=current_user.id, perfume_id=item.perfume_id, quantity=item.quantity)
+        db.add(new_item)
+
+    db.commit()
+    return {"message": "Added to cart successfully"}
+
+@app.get("/cart", tags=["Cart & Orders"])
+def view_cart(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    items = db.query(models.CartItem).filter(models.CartItem.user_id == current_user.id).all()
+    cart_data = []
+    total_price = 0.0
+    for c in items:
+        subtotal = c.perfume.price * c.quantity
+        total_price += subtotal
+        cart_data.append({
+            "cart_item_id": c.id,
+            "perfume_id": c.perfume.id,
+            "name": c.perfume.name,
+            "price": c.perfume.price,
+            "quantity": c.quantity,
+            "subtotal": subtotal,
+            "image_url": c.perfume.image_url
+        })
+    return {"items": cart_data, "total_price": total_price}
+
+@app.delete("/cart/{cart_item_id}", tags=["Cart & Orders"])
+def remove_from_cart(cart_item_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    cart_item = db.query(models.CartItem).filter(
+        models.CartItem.id == cart_item_id,
+        models.CartItem.user_id == current_user.id
+    ).first()
+    if not cart_item:
+        raise HTTPException(status_code=404, detail="Cart item not found")
+    db.delete(cart_item)
+    db.commit()
+    return {"message": "Item removed from cart"}
+
+@app.post("/orders/checkout", tags=["Cart & Orders"])
+def checkout_order(data: OrderCheckout, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    cart_items = db.query(models.CartItem).filter(models.CartItem.user_id == current_user.id).all()
+    if not cart_items:
+        raise HTTPException(status_code=400, detail="Your cart is empty")
+
+    total = 0.0
+    for c in cart_items:
+        if c.perfume.stock < c.quantity:
+            raise HTTPException(status_code=400, detail=f"Not enough stock for {c.perfume.name}")
+        total += c.perfume.price * c.quantity
+
+    new_order = models.Order(
+        user_id=current_user.id,
+        total_amount=total,
+        shipping_address=data.shipping_address,
+        status="Confirmed"
+    )
+    db.add(new_order)
+    db.commit()
+    db.refresh(new_order)
+
+    for c in cart_items:
+        c.perfume.stock -= c.quantity
+        order_item = models.OrderItem(
+            order_id=new_order.id,
+            perfume_id=c.perfume_id,
+            quantity=c.quantity,
+            price_at_purchase=c.perfume.price
+        )
+        db.add(order_item)
+        db.delete(c)
+
+    db.commit()
+    return {"message": "Order placed successfully", "order_id": new_order.id, "total_amount": total}
+
+@app.get("/orders/my", tags=["Cart & Orders"])
+def get_my_orders(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    orders = db.query(models.Order).filter(models.Order.user_id == current_user.id).all()
+    return [
+        {
+            "order_id": o.id,
+            "total_amount": o.total_amount,
+            "status": o.status,
+            "shipping_address": o.shipping_address,
+            "created_at": o.created_at
+        }
+        for o in orders
+    ]
+
+# ================= 4. ADMIN PANEL (ADD, EDIT, DELETE & ORDERS) =================
 @app.post("/admin/products", tags=["Admin Panel"])
 def add_perfume(data: PerfumeCreate, db: Session = Depends(get_db), admin: models.User = Depends(get_admin_user)):
-    # 1. Validate Gender
     if data.gender not in ["Men", "Women", "Unisex"]:
         raise HTTPException(status_code=400, detail="Gender must be 'Men', 'Women', or 'Unisex'")
 
-    # 2. Auto-create Category if it does not exist
     category = db.query(models.Category).filter(models.Category.name.ilike(data.category_name)).first()
     if not category:
         category = models.Category(name=data.category_name.strip().title())
@@ -179,7 +293,6 @@ def add_perfume(data: PerfumeCreate, db: Session = Depends(get_db), admin: model
         db.commit()
         db.refresh(category)
 
-    # 3. Auto-create Brand if it does not exist
     brand = db.query(models.Brand).filter(models.Brand.name.ilike(data.brand_name)).first()
     if not brand:
         brand = models.Brand(name=data.brand_name.strip().title())
@@ -187,7 +300,6 @@ def add_perfume(data: PerfumeCreate, db: Session = Depends(get_db), admin: model
         db.commit()
         db.refresh(brand)
 
-    # 4. Save new perfume
     new_perfume = models.Perfume(
         name=data.name,
         gender=data.gender,
@@ -202,14 +314,47 @@ def add_perfume(data: PerfumeCreate, db: Session = Depends(get_db), admin: model
     db.add(new_perfume)
     db.commit()
     db.refresh(new_perfume)
-    return {
-        "message": "Perfume added successfully",
-        "id": new_perfume.id,
-        "name": new_perfume.name,
-        "brand": brand.name,
-        "category": category.name,
-        "gender": new_perfume.gender
-    }
+    return {"message": "Perfume added successfully", "id": new_perfume.id, "name": new_perfume.name}
+
+@app.put("/admin/products/{perfume_id}", tags=["Admin Panel"])
+def update_perfume(perfume_id: int, data: PerfumeUpdate, db: Session = Depends(get_db), admin: models.User = Depends(get_admin_user)):
+    perfume = db.query(models.Perfume).filter(models.Perfume.id == perfume_id).first()
+    if not perfume:
+        raise HTTPException(status_code=404, detail="Perfume not found")
+
+    if data.name is not None: perfume.name = data.name
+    if data.price is not None: perfume.price = data.price
+    if data.stock is not None: perfume.stock = data.stock
+    if data.description is not None: perfume.description = data.description
+    if data.image_url is not None: perfume.image_url = data.image_url
+
+    db.commit()
+    return {"message": "Perfume updated successfully", "id": perfume.id}
+
+@app.delete("/admin/products/{perfume_id}", tags=["Admin Panel"])
+def delete_perfume(perfume_id: int, db: Session = Depends(get_db), admin: models.User = Depends(get_admin_user)):
+    perfume = db.query(models.Perfume).filter(models.Perfume.id == perfume_id).first()
+    if not perfume:
+        raise HTTPException(status_code=404, detail="Perfume not found")
+
+    db.delete(perfume)
+    db.commit()
+    return {"message": "Perfume deleted successfully"}
+
+@app.get("/admin/orders", tags=["Admin Panel"])
+def get_all_orders(db: Session = Depends(get_db), admin: models.User = Depends(get_admin_user)):
+    orders = db.query(models.Order).all()
+    return [
+        {
+            "order_id": o.id,
+            "customer_name": o.user.name if o.user else None,
+            "total_amount": o.total_amount,
+            "status": o.status,
+            "shipping_address": o.shipping_address,
+            "created_at": o.created_at
+        }
+        for o in orders
+    ]
 
 @app.get("/admin/customers", tags=["Admin Panel"])
 def all_customers(db: Session = Depends(get_db), admin: models.User = Depends(get_admin_user)):
