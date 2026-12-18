@@ -486,3 +486,27 @@ def toggle_customer_block(user_id: int, db: Session = Depends(get_db), admin: mo
 @app.get("/admin/inquiries", tags=["Admin Panel"])
 def get_contact_inquiries(db: Session = Depends(get_db), admin: models.User = Depends(get_admin_user)):
     return db.query(models.ContactMessage).order_by(models.ContactMessage.created_at.desc()).all()
+
+# ================= 5. GMAIL OTP VERIFICATION =================
+import otp_service
+
+class OTPRequest(BaseModel):
+    email: str
+
+class OTPVerify(BaseModel):
+    email: str
+    otp: str
+
+@app.post("/send-otp", tags=["Authentication"])
+def send_otp(data: OTPRequest):
+    success = otp_service.send_otp_email(data.email)
+    if not success:
+        raise HTTPException(status_code=500, detail="Failed to send OTP email.")
+    return {"message": f"6-digit OTP sent to {data.email}"}
+
+@app.post("/verify-otp", tags=["Authentication"])
+def verify_otp(data: OTPVerify):
+    is_valid = otp_service.verify_otp_code(data.email, data.otp)
+    if not is_valid:
+        raise HTTPException(status_code=400, detail="Invalid or expired OTP code")
+    return {"message": "OTP verified successfully", "verified": True}
