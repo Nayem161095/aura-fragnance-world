@@ -21,7 +21,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true); // Already starts as true on initial load
+  const [loading, setLoading] = useState(true);
 
   async function refreshUser() {
     setLoading(true);
@@ -35,10 +35,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }
 
-  // Fetch initial session asynchronously; only update state after await resolves
   useEffect(() => {
     let isMounted = true;
-
     async function loadInitialUser() {
       const currentUser = await getCurrentUser();
       if (isMounted) {
@@ -46,10 +44,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setLoading(false);
       }
     }
-
     loadInitialUser();
-
-    // Cleanup prevents state updates if the component unmounts while fetching
     return () => {
       isMounted = false;
     };

@@ -1,78 +1,148 @@
 @import "tailwindcss";
 
 @theme inline {
-  --font-sans: var(--font-inter);
-  --font-serif: var(--font-playfair);
+  --font-sans: var(--font-plus-jakarta), var(--font-geist-sans), system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), monospace;
+  --font-serif: var(--font-playfair), Georgia, serif;
 
-  /* 07. Desert Sand — Exact Palette */
-  --color-ivory: #FFF6E8;       /* Main warm cream white canvas */
-  --color-cream: #F4D9B6;       /* Soft desert sand surfaces */
-  --color-gold: #D9A870;        /* Golden sand accents & badges */
-  --color-bronze: #A0673A;      /* Warm terracotta borders & eyebrows */
-  --color-chestnut: #6B4426;    /* Rich chestnut hover & secondary dark */
-  --color-charcoal: #3E2A1F;    /* Deep espresso text, buttons & dark panels */
-  --color-dark: #3E2A1F;
-  --color-muted: #6B4426;
+  /* Veloura Burgundy & Blush Ivory Luxury Palette */
+  --color-burgundy: #4A0E17;
+  --color-burgundy-dark: #33080F;
+  --color-wine: #6B1D2B;
+  --color-ivory: #FDFBF9;
+  --color-blush: #F8F1EC;
+  --color-blush-deep: #EFE3DB;
+  --color-rose-border: #E6D5CC;
+  --color-dusty-rose: #C99A96;
+  --color-champagne: #D4AF8F;
+  --color-ink: #2A181B;
+  --color-ink-muted: #6E5659;
 
-  /* Maps existing AuthSlider classes to Desert Sand automatically */
-  --color-ink: #6B4426;
-  --color-obsidian: #3E2A1F;
-  --color-espresso: #6B4426;
-  --color-parchment: #FFF6E8;
-  --color-champagne: #D9A870;
+  /* Mapped legacy tokens */
+  --color-obsidian: #FDFBF9;
+  --color-espresso: #4A0E17;
+  --color-parchment: #2A181B;
+  --color-cream: #FDFBF9;
+  --color-charcoal: #4A0E17;
+  --color-gold: #D4AF8F;
+  --color-bronze: #8E5B59;
 }
 
+/* Desktop AuthSlider diagonal blade resting positions */
 .blade-rest-right {
   transform: translate3d(54%, 0, 0) skewX(-6deg);
 }
+
 .blade-rest-left {
   transform: translate3d(-54%, 0, 0) skewX(-6deg);
 }
 
 @keyframes fadeSlideUp {
-  from { opacity: 0; transform: translateY(14px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
-@keyframes slideInRight {
-  from { opacity: 0; transform: translateX(20px); }
-  to { opacity: 1; transform: translateX(0); }
-}
-
+/* Desktop diagonal blade sweep */
 @keyframes bladeSweepToLeft {
-  0% { transform: translate3d(54%, 0, 0) skewX(-6deg); }
-  46% { transform: translate3d(0%, 0, 0) skewX(-3deg); }
-  100% { transform: translate3d(-54%, 0, 0) skewX(-6deg); }
+  0% {
+    transform: translate3d(54%, 0, 0) skewX(-6deg);
+  }
+  46% {
+    transform: translate3d(0%, 0, 0) skewX(-3deg);
+  }
+  100% {
+    transform: translate3d(-54%, 0, 0) skewX(-6deg);
+  }
 }
 
 @keyframes bladeSweepToRight {
-  0% { transform: translate3d(-54%, 0, 0) skewX(-6deg); }
-  46% { transform: translate3d(0%, 0, 0) skewX(-3deg); }
-  100% { transform: translate3d(54%, 0, 0) skewX(-6deg); }
+  0% {
+    transform: translate3d(-54%, 0, 0) skewX(-6deg);
+  }
+  46% {
+    transform: translate3d(0%, 0, 0) skewX(-3deg);
+  }
+  100% {
+    transform: translate3d(54%, 0, 0) skewX(-6deg);
+  }
+}
+
+/* Mobile diagonal curtain sweep */
+@keyframes mobileCurtainToLeft {
+  0% {
+    transform: translate3d(118%, 0, 0) skewX(-6deg);
+  }
+  44% {
+    transform: translate3d(0%, 0, 0) skewX(-2deg);
+  }
+  56% {
+    transform: translate3d(0%, 0, 0) skewX(-2deg);
+  }
+  100% {
+    transform: translate3d(-118%, 0, 0) skewX(-6deg);
+  }
+}
+
+@keyframes mobileCurtainToRight {
+  0% {
+    transform: translate3d(-118%, 0, 0) skewX(-6deg);
+  }
+  44% {
+    transform: translate3d(0%, 0, 0) skewX(-2deg);
+  }
+  56% {
+    transform: translate3d(0%, 0, 0) skewX(-2deg);
+  }
+  100% {
+    transform: translate3d(118%, 0, 0) skewX(-6deg);
+  }
 }
 
 .animate-fade-slide-up {
   animation: fadeSlideUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
+
 .animate-fade-in {
   animation: fadeIn 0.25s ease-out forwards;
 }
-.animate-slide-in-right {
-  animation: slideInRight 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
+
 .blade-sweep-left {
   animation: bladeSweepToLeft 0.85s cubic-bezier(0.76, 0, 0.24, 1) forwards;
 }
+
 .blade-sweep-right {
   animation: bladeSweepToRight 0.85s cubic-bezier(0.76, 0, 0.24, 1) forwards;
 }
-/* Smooth scroll transition between Home, Collections, Categories, Shop & About Us */
+
+.mobile-curtain-left {
+  animation: mobileCurtainToLeft 0.85s cubic-bezier(0.76, 0, 0.24, 1) forwards;
+}
+
+.mobile-curtain-right {
+  animation: mobileCurtainToRight 0.85s cubic-bezier(0.76, 0, 0.24, 1) forwards;
+}
+
 html {
   scroll-behavior: smooth;
-  scroll-padding-top: 84px;
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }

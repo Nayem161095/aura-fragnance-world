@@ -1,0 +1,216 @@
+"use client";
+
+import { useState } from "react";
+import { useStore } from "@/context/StoreContext";
+
+export default function ContactPage() {
+  const { settings } = useStore();
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [subject, setSubject] = useState("");
+  const [message, setMessage] = useState("");
+  const [captchaInput, setCaptchaInput] = useState("");
+  const [submitted, setSubmitted] = useState(false);
+  const [error, setError] = useState("");
+
+  const whatsappDigits = settings.storePhone.replace(/[^0-9]/g, "");
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    if (captchaInput.trim() !== "8") {
+      setError("Please solve the spam check correctly (5 + 3 = 8).");
+      return;
+    }
+
+    const inquiry = {
+      id: `INQ-${Date.now()}`,
+      name: name.trim(),
+      email: email.trim(),
+      phone: phone.trim(),
+      subject: subject.trim(),
+      message: message.trim(),
+      date: new Date().toISOString().split("T")[0],
+      resolved: false,
+    };
+
+    try {
+      const existing = JSON.parse(
+        localStorage.getItem("afw_admin_inquiries") || "[]"
+      );
+      localStorage.setItem(
+        "afw_admin_inquiries",
+        JSON.stringify([inquiry, ...existing])
+      );
+    } catch {}
+
+    setName("");
+    setEmail("");
+    setPhone("");
+    setSubject("");
+    setMessage("");
+    setCaptchaInput("");
+    setSubmitted(true);
+  };
+
+  return (
+    <main className="flex-1 bg-[#FDFBF9] text-[#2A181B] py-14 px-4 sm:px-6">
+      <div className="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <div className="lg:col-span-5 space-y-6">
+          <div>
+            <p className="text-xs uppercase tracking-[0.26em] text-[#6E5659]">
+              Get in Touch
+            </p>
+            <h1 className="font-serif text-4xl text-[#4A0E17] mt-1">Contact Us</h1>
+            <p className="text-sm text-[#6E5659] mt-3 leading-relaxed">
+              We believe that a quality product can win people&apos;s hearts. Reach out
+              for fragrance recommendations, gift orders, or delivery support anywhere
+              in Bangladesh.
+            </p>
+          </div>
+
+          <div className="rounded-2xl bg-[#4A0E17] text-[#FDFBF9] p-6 space-y-4 text-sm">
+            <div>
+              <p className="text-[10px] uppercase tracking-[0.2em] text-[#D4AF8F]">
+                Location
+              </p>
+              <p className="mt-1">{settings.storeAddress}</p>
+              <p className="text-xs text-[#FDFBF9]/70 mt-0.5">
+                Dhaka Division · Nationwide BD Delivery
+              </p>
+            </div>
+            <div>
+              <p className="text-[10px] uppercase tracking-[0.2em] text-[#D4AF8F]">
+                Phone &amp; WhatsApp
+              </p>
+              <a
+                href={`https://wa.me/${whatsappDigits}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-1 inline-block hover:text-[#D4AF8F] underline underline-offset-4 transition"
+              >
+                {settings.storePhone}
+              </a>
+            </div>
+            <div>
+              <p className="text-[10px] uppercase tracking-[0.2em] text-[#D4AF8F]">
+                Email
+              </p>
+              <a
+                href={`mailto:${settings.storeEmail}`}
+                className="mt-1 inline-block hover:text-[#D4AF8F] underline underline-offset-4 transition break-all"
+              >
+                {settings.storeEmail}
+              </a>
+            </div>
+            <div>
+              <p className="text-[10px] uppercase tracking-[0.2em] text-[#D4AF8F]">
+                Availability
+              </p>
+              <p className="mt-1">Always Open (24/7 Online &amp; WhatsApp Support)</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="lg:col-span-7 rounded-2xl border border-[#E6D5CC] bg-white p-6 sm:p-8 shadow-sm">
+          {submitted ? (
+            <div className="py-12 text-center space-y-4">
+              <div className="h-12 w-12 rounded-full bg-[#4A0E17] text-[#FDFBF9] mx-auto flex items-center justify-center text-xl">
+                ✓
+              </div>
+              <h2 className="font-serif text-2xl text-[#4A0E17]">Message Received</h2>
+              <p className="text-sm text-[#6E5659]">
+                Your inquiry has been delivered to our Admin Inbox. We will reply via
+                email or WhatsApp shortly.
+              </p>
+              <button
+                type="button"
+                onClick={() => setSubmitted(false)}
+                className="rounded-full bg-[#4A0E17] text-[#FDFBF9] px-6 py-2 text-xs uppercase tracking-widest cursor-pointer"
+              >
+                Send Another Message
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <h2 className="font-serif text-2xl text-[#4A0E17]">Send an Inquiry</h2>
+              {error && (
+                <div className="rounded-lg bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-red-700">
+                  {error}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <input
+                  type="text"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Your Name"
+                  className="rounded-lg border border-[#E6D5CC] px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#4A0E17]"
+                />
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Email Address"
+                  className="rounded-lg border border-[#E6D5CC] px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#4A0E17]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <input
+                  type="tel"
+                  required
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="Phone Number"
+                  className="rounded-lg border border-[#E6D5CC] px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#4A0E17]"
+                />
+                <input
+                  type="text"
+                  required
+                  value={subject}
+                  onChange={(e) => setSubject(e.target.value)}
+                  placeholder="Subject"
+                  className="rounded-lg border border-[#E6D5CC] px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#4A0E17]"
+                />
+              </div>
+
+              <textarea
+                rows={4}
+                required
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                placeholder="Write your message..."
+                className="w-full rounded-lg border border-[#E6D5CC] px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#4A0E17]"
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
+                <label className="text-xs font-medium text-[#6E5659] flex items-center gap-2">
+                  <span>Spam Check: What is 5 + 3?</span>
+                  <input
+                    type="text"
+                    required
+                    value={captchaInput}
+                    onChange={(e) => setCaptchaInput(e.target.value)}
+                    className="w-16 rounded border border-[#E6D5CC] px-2 py-1 text-center text-sm"
+                  />
+                </label>
+
+                <button
+                  type="submit"
+                  className="rounded-full bg-[#4A0E17] text-[#FDFBF9] px-7 py-2.5 text-xs uppercase tracking-widest font-semibold hover:bg-[#6B1D2B] transition cursor-pointer"
+                >
+                  Send Message
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      </div>
+    </main>
+  );
+}
