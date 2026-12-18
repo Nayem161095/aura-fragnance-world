@@ -1,4 +1,5 @@
-﻿from fastapi import FastAPI, Depends, HTTPException
+﻿import os
+from fastapi import FastAPI, Depends, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
@@ -6,16 +7,40 @@ from pydantic import BaseModel
 from typing import Optional
 from jose import JWTError, jwt
 
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
+
 import models, auth
 from database import engine, get_db, SessionLocal
 
 models.Base.metadata.create_all(bind=engine)
 
-app = FastAPI(title="Aura Fragrance World - Integrated Production API")
+is_prod = os.getenv("ENVIRONMENT") == "production"
+app = FastAPI(
+    title="Aura Fragrance World - Integrated Production API",
+    docs_url=None if is_prod else "/docs",
+    redoc_url=None if is_prod else "/redoc",
+    openapi_url=None if is_prod else "/openapi.json"
+)
+
+limiter = Limiter(key_func=get_remote_address)
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)  # type: ignore
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    response.headers["Content-Security-Policy"] = "default-src 'self'"
+    return response
+
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "*"],
+    allow_origins=[os.getenv("FRONTEND_URL", "http://localhost:3000")],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -144,7 +169,9 @@ def register(user: UserRegister, db: Session = Depends(get_db)):
     }
 
 @app.post("/login", tags=["Authentication"])
-def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+@limiter.limit("5/minute")
+def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+
     email = form_data.username.strip().lower()
     user = db.query(models.User).filter(models.User.email == email).first()
     if user is None or not auth.verify_password(form_data.password, user.hashed_password):
@@ -510,3 +537,4 @@ def verify_otp(data: OTPVerify):
     if not is_valid:
         raise HTTPException(status_code=400, detail="Invalid or expired OTP code")
     return {"message": "OTP verified successfully", "verified": True}
+
