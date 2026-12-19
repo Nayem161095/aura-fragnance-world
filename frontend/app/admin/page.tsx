@@ -7,10 +7,16 @@ import {
   ADMIN_DEMO_EMAIL,
   ADMIN_DEMO_PASS,
   User,
+  addAdminProduct,
+  deleteAdminProduct,
   fetchAdminCustomers,
+  fetchAdminInquiries,
   fetchAdminOrders,
   loginUser,
+  toggleCustomerBlockAPI,
   toggleCustomerBlockStatus,
+  updateAdminOrderStatusAPI,
+  updateAdminProduct,
 } from "@/lib/api";
 import {
   HeroSlide,
@@ -36,10 +42,10 @@ type AdminTab =
   | "settings";
 
 interface InquiryItem {
-  id: string;
+  id: string | number;
   name: string;
   email: string;
-  phone: string;
+  phone?: string;
   subject: string;
   message: string;
   date: string;
@@ -111,21 +117,65 @@ export default function AdminDashboardPage() {
     if (!isAdmin) return;
     setProducts(getAllProducts(true));
     setSlides(getHeroSlides());
+
+    // Fetch customers from API (with local fallback inside api.ts)
     fetchAdminCustomers().then(setCustomers).catch(() => {});
+
+    // Fetch orders from API and normalize fields if needed
     fetchAdminOrders()
       .then((data) => {
-        if (Array.isArray(data)) {
-          setApiOrders(data);
-        } else if (data?.orders && Array.isArray(data.orders)) {
-          setApiOrders(data.orders);
+        const rawList = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.orders)
+          ? data.orders
+          : [];
+        if (rawList.length > 0) {
+          const normalized: OrderRecord[] = rawList.map((o: any) => ({
+            id: String(o.order_id ?? o.id),
+            customerName: o.customer_name ?? o.customerName ?? "Customer",
+            customerPhone: o.customer_phone ?? o.customerPhone ?? "N/A",
+            area: o.shipping_address ?? o.area ?? "Bangladesh",
+            paymentMethod: o.payment_method ?? o.paymentMethod ?? "COD",
+            status: (o.status ?? "Pending") as OrderRecord["status"],
+            total: Number(o.total_amount ?? o.total ?? 0),
+            createdAt: o.created_at ?? o.createdAt ?? new Date().toISOString(),
+            items: Array.isArray(o.items) ? o.items : [],
+          }));
+          setApiOrders(normalized);
         }
       })
       .catch(() => {});
+
+    // Load local inquiries + merge API inquiries
+    let localInq: InquiryItem[] = [];
     try {
-      setInquiries(
-        JSON.parse(localStorage.getItem("afw_admin_inquiries") || "[]")
-      );
+      localInq = JSON.parse(localStorage.getItem("afw_admin_inquiries") || "[]");
     } catch {}
+    setInquiries(localInq);
+
+    fetchAdminInquiries()
+      .then((data) => {
+        if (Array.isArray(data) && data.length > 0) {
+          const apiInq: InquiryItem[] = data.map((item: any) => ({
+            id: item.id,
+            name: item.name,
+            email: item.email,
+            phone: item.phone || "",
+            subject: item.subject || "General Inquiry",
+            message: item.message,
+            date: item.created_at
+              ? String(item.created_at).split("T")[0]
+              : new Date().toISOString().split("T")[0],
+            resolved: Boolean(item.resolved),
+          }));
+          const existingIds = new Set(apiInq.map((x) => String(x.id)));
+          setInquiries([
+            ...apiInq,
+            ...localInq.filter((x) => !existingIds.has(String(x.id))),
+          ]);
+        }
+      })
+      .catch(() => {});
   }, [isAdmin]);
 
   const showToast = (msg: string) => {
@@ -148,21 +198,26 @@ export default function AdminDashboardPage() {
     }
   };
 
-  // Dynamic KPIs (Zero hardcoded fake numbers!)
+  // Prefer backend API orders when available, fallback to local store orders
+  const displayOrders = apiOrders.length > 0 ? apiOrders : orders;
+
+  // Dynamic KPIs
   const totalSales = useMemo(
     () =>
-      orders
+      displayOrders
         .filter((o) => o.status !== "Cancelled" && o.status !== "Returned")
         .reduce((s, o) => s + o.total, 0),
-    [orders]
+    [displayOrders]
   );
   const todayStr = new Date().toISOString().split("T")[0];
-  const todayOrders = orders.filter((o) => o.createdAt.startsWith(todayStr)).length;
-  const pendingOrders = orders.filter((o) => o.status === "Pending").length;
+  const todayOrders = displayOrders.filter((o) =>
+    (o.createdAt || "").startsWith(todayStr)
+  ).length;
+  const pendingOrders = displayOrders.filter((o) => o.status === "Pending").length;
   const lowStockProducts = products.filter((p) => p.stock < 10);
 
   const filteredOrders = useMemo(() => {
-    return orders.filter((o) => {
+    return displayOrders.filter((o) => {
       if (orderFilter !== "All" && o.status !== orderFilter) return false;
       if (orderSearch.trim()) {
         const q = orderSearch.toLowerCase();
@@ -174,21 +229,49 @@ export default function AdminDashboardPage() {
       }
       return true;
     });
-  }, [orders, orderFilter, orderSearch]);
+  }, [displayOrders, orderFilter, orderSearch]);
 
-  // Product CRUD (AD-03)
-  const handleAddProduct = (e: React.FormEvent) => {
+  // Product CRUD (Connected to Backend API + Local fallback)
+  const handleAddProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pName.trim() || !pPrice) return;
     const priceNum = Number(pPrice) || 1000;
     const stockNum = Number(pStock) || 10;
+    const parsedSizeMl = parseInt(pSize, 10) || 100;
     const slug = `${pBrand}-${pName}`
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "");
 
+    let createdId = `${slug}-${Date.now().toString().slice(-4)}`;
+    let syncedWithBackend = false;
+
+    try {
+      const apiRes = await addAdminProduct({
+        name: pName.trim(),
+        brand_name: pBrand.trim() || "Aura",
+        category_name: pCategory,
+        gender: pGender,
+        price: priceNum,
+        size_ml: parsedSizeMl,
+        description:
+          pDesc.trim() ||
+          `${pName.trim()} by ${pBrand}. 100% authentic fragrance available across Bangladesh.`,
+        image_url:
+          pImage.trim() ||
+          "https://img.magnific.com/premium-photo/photo-luxury-golden-color-perfume-bottle-with-candle-light-blur-background_987842-79.jpg?semt=ais_hybrid&w=740&q=80",
+        stock: stockNum,
+      });
+      if (apiRes?.id) {
+        createdId = String(apiRes.id);
+        syncedWithBackend = true;
+      }
+    } catch {
+      // Offline fallback continues smoothly
+    }
+
     const newProd: Product = {
-      id: `${slug}-${Date.now().toString().slice(-4)}`,
+      id: createdId,
       name: pName.trim(),
       brand: pBrand.trim() || "Aura",
       category: pCategory,
@@ -234,7 +317,11 @@ export default function AdminDashboardPage() {
     setPPrice("");
     setPImage("");
     setPDesc("");
-    showToast(`Added "${newProd.name}" — now live on storefront!`);
+    showToast(
+      syncedWithBackend
+        ? `Added "${newProd.name}" to database & live storefront!`
+        : `Added "${newProd.name}" locally (backend offline).`
+    );
   };
 
   const handleToggleProductActive = (id: string) => {
@@ -246,17 +333,31 @@ export default function AdminDashboardPage() {
     showToast("Product visibility updated.");
   };
 
-  const handleDeleteProduct = (id: string) => {
+  const handleDeleteProduct = async (id: string) => {
+    if (/^\d+$/.test(id)) {
+      try {
+        await deleteAdminProduct(id);
+      } catch {}
+    }
     const next = products.filter((p) => p.id !== id);
     setProducts(next);
     saveCatalogProducts(next);
     showToast("Product deleted from catalog.");
   };
 
-  const handleAdjustStock = (id: string, delta: number) => {
+  const handleAdjustStock = async (id: string, delta: number) => {
+    const target = products.find((p) => p.id === id);
+    if (!target) return;
+    const updatedStock = Math.max(0, target.stock + delta);
+
+    if (/^\d+$/.test(id)) {
+      try {
+        await updateAdminProduct(id, { stock: updatedStock });
+      } catch {}
+    }
+
     const next = products.map((p) => {
       if (p.id !== id) return p;
-      const updatedStock = Math.max(0, p.stock + delta);
       const updatedSizes = p.sizes.map((s) => ({
         ...s,
         stock: Math.max(0, s.stock + delta),
@@ -267,7 +368,46 @@ export default function AdminDashboardPage() {
     saveCatalogProducts(next);
   };
 
-  // Coupon CRUD (AD-08)
+  // Order Status Update (Connected to Backend API + Local fallback)
+  const handleOrderStatusChange = async (
+    orderId: string,
+    newStatus: OrderRecord["status"]
+  ) => {
+    if (/^\d+$/.test(orderId)) {
+      try {
+        await updateAdminOrderStatusAPI(orderId, newStatus);
+        setApiOrders((prev) =>
+          prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o))
+        );
+        showToast(`Order #${orderId} updated to ${newStatus} (Database synced).`);
+        return;
+      } catch {}
+    }
+    updateOrderStatus(orderId, newStatus);
+    showToast(`Order ${orderId} updated to ${newStatus}.`);
+  };
+
+  // Customer Block/Unblock (Connected to Backend API + Local fallback)
+  const handleToggleCustomerBlock = async (customer: User) => {
+    if (typeof customer.id === "number" || /^\d+$/.test(String(customer.id))) {
+      try {
+        const res = await toggleCustomerBlockAPI(customer.id);
+        setCustomers((prev) =>
+          prev.map((c) =>
+            String(c.id) === String(customer.id)
+              ? { ...c, blocked: res.blocked ?? !c.blocked }
+              : c
+          )
+        );
+        showToast(`Updated account status for ${customer.email} (Database synced).`);
+        return;
+      } catch {}
+    }
+    setCustomers(toggleCustomerBlockStatus(customer.email));
+    showToast(`Updated account status for ${customer.email}`);
+  };
+
+  // Coupon CRUD
   const handleAddCoupon = (e: React.FormEvent) => {
     e.preventDefault();
     if (!cCode.trim()) return;
@@ -283,7 +423,7 @@ export default function AdminDashboardPage() {
     showToast(`Coupon ${item.code} created.`);
   };
 
-  // Banner CRUD (AD-09)
+  // Banner CRUD
   const handleAddSlide = (e: React.FormEvent) => {
     e.preventDefault();
     if (!bTitle.trim()) return;
@@ -312,13 +452,13 @@ export default function AdminDashboardPage() {
     showToast("Homepage slideshow updated!");
   };
 
-  // Export CSV Report (AD-12)
+  // Export CSV Report
   const handleExportCSV = () => {
     const rows = [
       ["Order ID", "Date", "Customer", "Phone", "Area", "Payment", "Status", "Total (BDT)"],
-      ...orders.map((o) => [
+      ...displayOrders.map((o) => [
         o.id,
-        o.createdAt.split("T")[0],
+        o.createdAt ? o.createdAt.split("T")[0] : "N/A",
         o.customerName,
         o.customerPhone,
         o.area,
@@ -403,7 +543,7 @@ export default function AdminDashboardPage() {
     setTimeout(() => win.print(), 300);
   };
 
-  // Admin Login Gate (AD-01)
+  // Admin Login Gate
   if (!isAdmin) {
     return (
       <main className="flex-1 bg-[#F8F1EC] flex items-center justify-center px-4 py-16">
@@ -477,7 +617,7 @@ export default function AdminDashboardPage() {
               [
                 { id: "overview", label: "Overview" },
                 { id: "products", label: `Products (${products.length})` },
-                { id: "orders", label: `Orders (${orders.length})` },
+                { id: "orders", label: `Orders (${displayOrders.length})` },
                 { id: "inventory", label: `Inventory (${lowStockProducts.length} low)` },
                 { id: "customers", label: `Customers (${customers.length})` },
                 { id: "coupons", label: `Coupons (${coupons.length})` },
@@ -512,7 +652,7 @@ export default function AdminDashboardPage() {
 
         {/* Main Admin Workspace */}
         <section className="lg:col-span-9 xl:col-span-10 space-y-6">
-          {/* OVERVIEW (AD-02) */}
+          {/* OVERVIEW */}
           {tab === "overview" && (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -542,7 +682,7 @@ export default function AdminDashboardPage() {
                   <h2 className="font-serif text-xl text-[#4A0E17] mb-4">
                     Live Order Status Breakdown
                   </h2>
-                  {orders.length === 0 ? (
+                  {displayOrders.length === 0 ? (
                     <p className="text-xs text-[#6E5659]">
                       No orders placed yet. Orders from checkout will appear here live.
                     </p>
@@ -550,8 +690,8 @@ export default function AdminDashboardPage() {
                     <div className="space-y-3 text-xs">
                       {(["Pending", "Confirmed", "Packed", "Shipped", "Delivered", "Cancelled"] as const).map(
                         (st) => {
-                          const cnt = orders.filter((o) => o.status === st).length;
-                          const pct = Math.round((cnt / orders.length) * 100);
+                          const cnt = displayOrders.filter((o) => o.status === st).length;
+                          const pct = Math.round((cnt / displayOrders.length) * 100);
                           return (
                             <div key={st}>
                               <div className="flex justify-between mb-1">
@@ -601,7 +741,7 @@ export default function AdminDashboardPage() {
             </>
           )}
 
-          {/* PRODUCTS CRUD (AD-03) */}
+          {/* PRODUCTS CRUD */}
           {tab === "products" && (
             <div className="space-y-6">
               <form
@@ -767,7 +907,7 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {/* ORDERS (AD-06) */}
+          {/* ORDERS */}
           {tab === "orders" && (
             <div className="rounded-2xl border border-[#E6D5CC] bg-white p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -821,13 +961,12 @@ export default function AdminDashboardPage() {
                       <div className="flex items-center gap-2">
                         <select
                           value={o.status}
-                          onChange={(e) => {
-                            updateOrderStatus(
+                          onChange={(e) =>
+                            handleOrderStatusChange(
                               o.id,
                               e.target.value as OrderRecord["status"]
-                            );
-                            showToast(`Order ${o.id} updated to ${e.target.value}`);
-                          }}
+                            )
+                          }
                           className="rounded-lg border border-[#4A0E17] bg-white px-3 py-1.5 font-semibold text-[#4A0E17]"
                         >
                           {["Pending", "Confirmed", "Packed", "Shipped", "Delivered", "Cancelled", "Returned"].map(
@@ -853,7 +992,7 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {/* INVENTORY (AD-05) */}
+          {/* INVENTORY */}
           {tab === "inventory" && (
             <div className="rounded-2xl border border-[#E6D5CC] bg-white p-6 space-y-4">
               <h2 className="font-serif text-2xl text-[#4A0E17]">
@@ -898,7 +1037,7 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {/* CUSTOMERS (AD-07) */}
+          {/* CUSTOMERS */}
           {tab === "customers" && (
             <div className="rounded-2xl border border-[#E6D5CC] bg-white p-6 space-y-4">
               <h2 className="font-serif text-2xl text-[#4A0E17]">
@@ -924,10 +1063,7 @@ export default function AdminDashboardPage() {
                       </div>
                       <button
                         type="button"
-                        onClick={() => {
-                          setCustomers(toggleCustomerBlockStatus(c.email));
-                          showToast(`Updated account status for ${c.email}`);
-                        }}
+                        onClick={() => handleToggleCustomerBlock(c)}
                         className={`rounded-full px-4 py-1.5 font-semibold cursor-pointer ${
                           c.blocked
                             ? "bg-red-100 text-red-700"
@@ -943,7 +1079,7 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {/* COUPONS (AD-08) */}
+          {/* COUPONS */}
           {tab === "coupons" && (
             <div className="rounded-2xl border border-[#E6D5CC] bg-white p-6 space-y-5">
               <h2 className="font-serif text-2xl text-[#4A0E17]">
@@ -1005,7 +1141,7 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {/* HERO SLIDESHOW BANNERS (AD-09) */}
+          {/* HERO SLIDESHOW BANNERS */}
           {tab === "banners" && (
             <div className="rounded-2xl border border-[#E6D5CC] bg-white p-6 space-y-5">
               <h2 className="font-serif text-2xl text-[#4A0E17]">
@@ -1090,7 +1226,7 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {/* CONTACT INBOX (AD-11) */}
+          {/* CONTACT INBOX */}
           {tab === "inbox" && (
             <div className="rounded-2xl border border-[#E6D5CC] bg-white p-6 space-y-4">
               <h2 className="font-serif text-2xl text-[#4A0E17]">
@@ -1104,7 +1240,7 @@ export default function AdminDashboardPage() {
                 <div className="space-y-3 text-xs">
                   {inquiries.map((inq) => (
                     <div
-                      key={inq.id}
+                      key={String(inq.id)}
                       className="rounded-xl border border-[#E6D5CC] bg-[#FDFBF9] p-4 space-y-1.5"
                     >
                       <div className="flex justify-between">
@@ -1112,7 +1248,8 @@ export default function AdminDashboardPage() {
                         <span className="text-[#6E5659]">{inq.date}</span>
                       </div>
                       <p className="text-[#6E5659]">
-                        From: {inq.name} ({inq.email} · {inq.phone})
+                        From: {inq.name} ({inq.email}
+                        {inq.phone ? ` · ${inq.phone}` : ""})
                       </p>
                       <p className="text-sm pt-1">{inq.message}</p>
                       <div className="pt-2 flex gap-3">
@@ -1140,15 +1277,16 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {/* REPORTS & CSV EXPORT (AD-12) */}
+          {/* REPORTS & CSV EXPORT */}
           {tab === "reports" && (
             <div className="rounded-2xl border border-[#E6D5CC] bg-white p-6 space-y-4">
               <h2 className="font-serif text-2xl text-[#4A0E17]">
                 Sales Reports &amp; Export
               </h2>
               <p className="text-sm text-[#6E5659]">
-                Total Recorded Revenue: <strong className="text-[#4A0E17]">{formatBDT(totalSales)}</strong>{" "}
-                across <strong>{orders.length}</strong> orders.
+                Total Recorded Revenue:{" "}
+                <strong className="text-[#4A0E17]">{formatBDT(totalSales)}</strong>{" "}
+                across <strong>{displayOrders.length}</strong> orders.
               </p>
               <div className="flex flex-wrap gap-3">
                 <button
@@ -1160,7 +1298,7 @@ export default function AdminDashboardPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => handlePrintOrders(orders)}
+                  onClick={() => handlePrintOrders(displayOrders)}
                   className="rounded-full border border-[#4A0E17] text-[#4A0E17] px-6 py-2.5 text-xs uppercase tracking-widest font-semibold cursor-pointer"
                 >
                   Print / Save PDF Report
@@ -1169,7 +1307,7 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {/* STORE SETTINGS (AD-13) */}
+          {/* STORE SETTINGS */}
           {tab === "settings" && (
             <form
               onSubmit={(e) => {
