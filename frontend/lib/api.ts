@@ -40,6 +40,16 @@ export function getToken(): string | null {
   return window.localStorage.getItem(TOKEN_KEY);
 }
 
+function getAuthHeaders(): Record<string, string> {
+  const token = getToken();
+  return {
+    "Content-Type": "application/json",
+    ...(token && !token.startsWith("local-")
+      ? { Authorization: `Bearer ${token}` }
+      : {}),
+  };
+}
+
 export async function loginUser(credentials: {
   email: string;
   password: string;
@@ -109,7 +119,9 @@ export async function loginUser(credentials: {
   );
   if (matched) {
     if (matched.blocked) {
-      throw new Error("Your account has been suspended by the store administrator.");
+      throw new Error(
+        "Your account has been suspended by the store administrator."
+      );
     }
     const { password: _pw, ...safeUser } = matched;
     window.localStorage.setItem(LOCAL_USER_KEY, JSON.stringify(safeUser));
@@ -213,10 +225,7 @@ export async function updateUserProfile(updates: {
     try {
       const res = await fetch(`${API_BASE_URL}/profile`, {
         method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers: getAuthHeaders(),
         body: JSON.stringify(updates),
       });
       if (res.ok) return (await res.json()) as User;
@@ -243,13 +252,15 @@ export async function logoutUser(): Promise<void> {
   window.localStorage.removeItem("afw_admin_authenticated");
 }
 
+// ================= ADMIN APIs =================
+
 export async function fetchAdminCustomers(): Promise<User[]> {
   const localUsers = getLocalUsers().map(({ password: _p, ...u }) => u);
   const token = getToken();
   if (token && !token.startsWith("local-")) {
     try {
       const res = await fetch(`${API_BASE_URL}/admin/customers`, {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: getAuthHeaders(),
       });
       if (res.ok) {
         const apiUsers: User[] = await res.json();
@@ -260,14 +271,11 @@ export async function fetchAdminCustomers(): Promise<User[]> {
   }
   return localUsers;
 }
+
 export async function fetchAdminOrders() {
-  const token = getToken();
   const res = await fetch(`${API_BASE_URL}/admin/orders`, {
     method: "GET",
-    headers: {
-      "Content-Type": "application/json",
-      ...(token && !token.startsWith("local-") ? { Authorization: `Bearer ${token}` } : {}),
-    },
+    headers: getAuthHeaders(),
   });
   if (!res.ok) {
     throw new Error("Failed to fetch admin orders");
@@ -275,6 +283,82 @@ export async function fetchAdminOrders() {
   return res.json();
 }
 
+export async function updateAdminOrderStatusAPI(
+  orderId: number | string,
+  status: string
+) {
+  const res = await fetch(`${API_BASE_URL}/admin/orders/${orderId}/status`, {
+    method: "PUT",
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ status }),
+  });
+  if (!res.ok) {
+    throw new Error("Failed to update order status");
+  }
+  return res.json();
+}
+
+export async function addAdminProduct(productData: Record<string, any>) {
+  const res = await fetch(`${API_BASE_URL}/admin/products`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify(productData),
+  });
+  if (!res.ok) {
+    throw new Error("Failed to add product");
+  }
+  return res.json();
+}
+
+export async function updateAdminProduct(
+  perfumeId: number | string,
+  productData: Record<string, any>
+) {
+  const res = await fetch(`${API_BASE_URL}/admin/products/${perfumeId}`, {
+    method: "PUT",
+    headers: getAuthHeaders(),
+    body: JSON.stringify(productData),
+  });
+  if (!res.ok) {
+    throw new Error("Failed to update product");
+  }
+  return res.json();
+}
+
+export async function deleteAdminProduct(perfumeId: number | string) {
+  const res = await fetch(`${API_BASE_URL}/admin/products/${perfumeId}`, {
+    method: "DELETE",
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error("Failed to delete product");
+  }
+  return res.json();
+}
+
+export async function toggleCustomerBlockAPI(userId: number | string) {
+  const res = await fetch(`${API_BASE_URL}/admin/customers/${userId}/block`, {
+    method: "PUT",
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error("Failed to toggle customer block status");
+  }
+  return res.json();
+}
+
+export async function fetchAdminInquiries() {
+  const res = await fetch(`${API_BASE_URL}/admin/inquiries`, {
+    method: "GET",
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error("Failed to fetch inquiries");
+  }
+  return res.json();
+}
+
+// Local-only fallback helper
 export function toggleCustomerBlockStatus(email: string): User[] {
   const users = getLocalUsers();
   const updated = users.map((u) =>
