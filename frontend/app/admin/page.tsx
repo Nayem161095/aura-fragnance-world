@@ -8,6 +8,7 @@ import {
   ADMIN_DEMO_PASS,
   User,
   fetchAdminCustomers,
+  fetchAdminOrders,
   loginUser,
   toggleCustomerBlockStatus,
 } from "@/lib/api";
@@ -59,6 +60,7 @@ export default function AdminDashboardPage() {
   const [tab, setTab] = useState<AdminTab>("overview");
   const [products, setProducts] = useState<Product[]>([]);
   const [customers, setCustomers] = useState<User[]>([]);
+  const [apiOrders, setApiOrders] = useState<OrderRecord[]>([]);
   const [slides, setSlides] = useState<HeroSlide[]>([]);
   const [inquiries, setInquiries] = useState<InquiryItem[]>([]);
   const [toast, setToast] = useState<string | null>(null);
@@ -110,6 +112,15 @@ export default function AdminDashboardPage() {
     setProducts(getAllProducts(true));
     setSlides(getHeroSlides());
     fetchAdminCustomers().then(setCustomers).catch(() => {});
+    fetchAdminOrders()
+      .then((data) => {
+        if (Array.isArray(data)) {
+          setApiOrders(data);
+        } else if (data?.orders && Array.isArray(data.orders)) {
+          setApiOrders(data.orders);
+        }
+      })
+      .catch(() => {});
     try {
       setInquiries(
         JSON.parse(localStorage.getItem("afw_admin_inquiries") || "[]")
@@ -324,6 +335,72 @@ export default function AdminDashboardPage() {
     a.download = `aura-sales-report-${todayStr}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  // Clean Print / Save PDF utility
+  const handlePrintOrders = (list: OrderRecord[]) => {
+    const win = window.open("", "_blank", "width=900,height=700");
+    if (!win) {
+      alert("Pop-up blocked! Please allow pop-ups to print.");
+      return;
+    }
+
+    const rowsHtml = list
+      .map(
+        (o) => `
+        <tr>
+          <td><strong>${o.id}</strong></td>
+          <td>${o.createdAt ? o.createdAt.split("T")[0] : "N/A"}</td>
+          <td>${o.customerName}</td>
+          <td>${o.customerPhone}</td>
+          <td>${o.area || "N/A"}</td>
+          <td>${o.paymentMethod}</td>
+          <td>${o.status}</td>
+          <td style="text-align:right;"><strong>৳${o.total}</strong></td>
+        </tr>
+      `
+      )
+      .join("");
+
+    win.document.write(`
+      <html>
+        <head>
+          <title>Aura Fragrance World — Order History</title>
+          <style>
+            body { font-family: Arial, sans-serif; padding: 24px; color: #2A181B; }
+            h1 { color: #4A0E17; margin-bottom: 4px; }
+            p { font-size: 12px; color: #6E5659; margin-top: 0; }
+            table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 12px; }
+            th, td { border: 1px solid #E6D5CC; padding: 8px 10px; text-align: left; }
+            th { background-color: #F8F1EC; color: #4A0E17; }
+          </style>
+        </head>
+        <body>
+          <h1>Aura Fragrance World</h1>
+          <p>Order History Report • Generated: ${new Date().toLocaleDateString()}</p>
+          <table>
+            <thead>
+              <tr>
+                <th>Order ID</th>
+                <th>Date</th>
+                <th>Customer Name</th>
+                <th>Phone</th>
+                <th>Address / Area</th>
+                <th>Payment</th>
+                <th>Status</th>
+                <th style="text-align:right;">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsHtml || '<tr><td colspan="8" style="text-align:center;">No orders found</td></tr>'}
+            </tbody>
+          </table>
+        </body>
+      </html>
+    `);
+    win.document.close();
+    win.focus();
+    setTimeout(() => win.print(), 300);
   };
 
   // Admin Login Gate (AD-01)
@@ -763,7 +840,7 @@ export default function AdminDashboardPage() {
                         </select>
                         <button
                           type="button"
-                          onClick={() => window.print()}
+                          onClick={() => handlePrintOrders([o])}
                           className="rounded-lg border border-[#E6D5CC] px-3 py-1.5 hover:bg-[#F8F1EC] cursor-pointer"
                         >
                           Print Slip
@@ -1083,7 +1160,7 @@ export default function AdminDashboardPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() => handlePrintOrders(orders)}
                   className="rounded-full border border-[#4A0E17] text-[#4A0E17] px-6 py-2.5 text-xs uppercase tracking-widest font-semibold cursor-pointer"
                 >
                   Print / Save PDF Report
