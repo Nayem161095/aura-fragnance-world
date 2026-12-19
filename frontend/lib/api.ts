@@ -260,6 +260,20 @@ export async function fetchAdminCustomers(): Promise<User[]> {
   }
   return localUsers;
 }
+export async function fetchAdminOrders() {
+  const token = getToken();
+  const res = await fetch(`${API_BASE_URL}/admin/orders`, {
+    method: "GET",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token && !token.startsWith("local-") ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  });
+  if (!res.ok) {
+    throw new Error("Failed to fetch admin orders");
+  }
+  return res.json();
+}
 
 export function toggleCustomerBlockStatus(email: string): User[] {
   const users = getLocalUsers();
