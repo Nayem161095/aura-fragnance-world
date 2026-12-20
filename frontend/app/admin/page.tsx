@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { Coupon, OrderRecord, StoreSettings, useStore } from "@/context/StoreContext";
 import {
@@ -8,15 +8,23 @@ import {
   ADMIN_DEMO_PASS,
   User,
   addAdminProduct,
+  createCouponAPI,
+  createHeroSlideAPI,
   deleteAdminProduct,
+  deleteCouponAPI,
+  deleteHeroSlideAPI,
   fetchAdminCustomers,
   fetchAdminInquiries,
   fetchAdminOrders,
+  fetchCouponsAPI,
+  fetchHeroSlidesAPI,
+  fetchStoreSettingsAPI,
   loginUser,
   toggleCustomerBlockAPI,
   toggleCustomerBlockStatus,
   updateAdminOrderStatusAPI,
   updateAdminProduct,
+  updateStoreSettingsAPI,
 } from "@/lib/api";
 import {
   HeroSlide,
@@ -106,10 +114,12 @@ export default function AdminDashboardPage() {
 
   // Settings local draft
   const [settingsDraft, setSettingsDraft] = useState<StoreSettings>(settings);
+  const latestSettingsRef = useRef<StoreSettings>(settings);
 
   const isAdmin = user?.role === "admin";
 
   useEffect(() => {
+    latestSettingsRef.current = settings;
     setSettingsDraft(settings);
   }, [settings]);
 
@@ -173,6 +183,64 @@ export default function AdminDashboardPage() {
             ...apiInq,
             ...localInq.filter((x) => !existingIds.has(String(x.id))),
           ]);
+        }
+      })
+      .catch(() => {});
+
+    // Fetch coupons from SQLite backend
+    fetchCouponsAPI()
+      .then((data) => {
+        if (Array.isArray(data) && data.length > 0) {
+          const mapped: Coupon[] = data.map((c: any) => ({
+            code: String(c.code).toUpperCase(),
+            discountPercent: Number(c.discount_percent ?? c.discountPercent ?? 0),
+            minOrder: Number(c.min_order ?? c.minOrder ?? 0),
+            active: c.active !== false,
+            expiry: c.expiry ?? "2026-12-31",
+          }));
+          saveCoupons(mapped);
+        }
+      })
+      .catch(() => {});
+
+    // Fetch hero slides from SQLite backend
+    fetchHeroSlidesAPI()
+      .then((data) => {
+        if (Array.isArray(data) && data.length > 0) {
+          const mapped: HeroSlide[] = data.map((s: any) => ({
+            id: String(s.id),
+            eyebrow: s.eyebrow ?? "FEATURED",
+            title: s.title ?? "",
+            subtitle: s.subtitle ?? "",
+            ctaLabel: s.cta_label ?? s.ctaLabel ?? "SHOP NOW",
+            productId: s.product_id ?? s.productId ?? "",
+            image: s.image ?? "",
+            priceNote: s.price_note ?? s.priceNote ?? "Available Nationwide in BD",
+          }));
+          setSlides(mapped);
+          saveHeroSlides(mapped);
+        }
+      })
+      .catch(() => {});
+
+    // Fetch store settings from SQLite backend
+    fetchStoreSettingsAPI()
+      .then((data) => {
+        if (data && typeof data === "object") {
+          const mapped: StoreSettings = {
+            ...latestSettingsRef.current,
+            storePhone: data.store_phone ?? latestSettingsRef.current.storePhone,
+            storeEmail: data.store_email ?? latestSettingsRef.current.storeEmail,
+            dhakaDelivery: Number(
+              data.dhaka_delivery ?? latestSettingsRef.current.dhakaDelivery
+            ),
+            outsideDhakaDelivery: Number(
+              data.outside_dhaka_delivery ??
+                latestSettingsRef.current.outsideDhakaDelivery
+            ),
+          };
+          setSettingsDraft(mapped);
+          saveSettings(mapped);
         }
       })
       .catch(() => {});
@@ -407,39 +475,97 @@ export default function AdminDashboardPage() {
     showToast(`Updated account status for ${customer.email}`);
   };
 
-  // Coupon CRUD
-  const handleAddCoupon = (e: React.FormEvent) => {
+  // Coupon CRUD (Connected to Backend API + Local fallback)
+  const handleAddCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!cCode.trim()) return;
+    const normalizedCode = cCode.trim().toUpperCase();
+    const discountPercent = Number(cPercent) || 10;
+    const minOrder = Number(cMin) || 500;
+    let synced = false;
+
+    try {
+      await createCouponAPI({
+        code: normalizedCode,
+        discount_percent: discountPercent,
+        min_order: minOrder,
+        active: true,
+        expiry: "2026-12-31",
+      });
+      synced = true;
+    } catch {}
+
     const item: Coupon = {
-      code: cCode.trim().toUpperCase(),
-      discountPercent: Number(cPercent) || 10,
-      minOrder: Number(cMin) || 500,
+      code: normalizedCode,
+      discountPercent,
+      minOrder,
       active: true,
       expiry: "2026-12-31",
     };
-    saveCoupons([item, ...coupons]);
+    const filtered = coupons.filter((c) => c.code !== normalizedCode);
+    saveCoupons([item, ...filtered]);
     setCCode("");
-    showToast(`Coupon ${item.code} created.`);
+    showToast(
+      synced
+        ? `Coupon ${item.code} saved to database!`
+        : `Coupon ${item.code} created locally (backend offline).`
+    );
   };
 
-  // Banner CRUD
-  const handleAddSlide = (e: React.FormEvent) => {
+  const handleDeleteCoupon = async (code: string) => {
+    let synced = false;
+    try {
+      await deleteCouponAPI(code);
+      synced = true;
+    } catch {}
+    saveCoupons(coupons.filter((x) => x.code !== code));
+    showToast(
+      synced
+        ? `Coupon ${code} deleted from database.`
+        : `Coupon ${code} removed locally.`
+    );
+  };
+
+  // Banner CRUD (Connected to Backend API + Local fallback)
+  const handleAddSlide = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!bTitle.trim()) return;
+    const eyebrow = bEyebrow.trim() || "FEATURED";
+    const title = bTitle.trim();
+    const subtitle = bSub.trim() || "Discover our newest authentic fragrance arrival.";
+    const image =
+      bImg.trim() ||
+      products.find((p) => p.id === bProdId)?.image ||
+      slides[0]?.image ||
+      "";
+    let slideId = `slide-${Date.now()}`;
+    let synced = false;
+
+    try {
+      const apiRes = await createHeroSlideAPI({
+        eyebrow,
+        title,
+        subtitle,
+        cta_label: "SHOP NOW",
+        product_id: bProdId,
+        image,
+        price_note: "Available Nationwide in BD",
+      });
+      if (apiRes?.id !== undefined) {
+        slideId = String(apiRes.id);
+        synced = true;
+      }
+    } catch {}
+
     const next: HeroSlide[] = [
       {
-        id: `slide-${Date.now()}`,
-        eyebrow: bEyebrow.trim() || "FEATURED",
-        title: bTitle.trim(),
-        subtitle: bSub.trim() || "Discover our newest authentic fragrance arrival.",
+        id: slideId,
+        eyebrow,
+        title,
+        subtitle,
         ctaLabel: "SHOP NOW",
         productId: bProdId,
-        image:
-          bImg.trim() ||
-          products.find((p) => p.id === bProdId)?.image ||
-          slides[0]?.image ||
-          "",
+        image,
         priceNote: "Available Nationwide in BD",
       },
       ...slides,
@@ -449,7 +575,46 @@ export default function AdminDashboardPage() {
     setBTitle("");
     setBSub("");
     setBImg("");
-    showToast("Homepage slideshow updated!");
+    showToast(
+      synced
+        ? "Homepage slide saved to database!"
+        : "Homepage slideshow updated locally (backend offline)."
+    );
+  };
+
+  const handleDeleteSlide = async (slideId: string) => {
+    let synced = false;
+    if (/^\d+$/.test(slideId)) {
+      try {
+        await deleteHeroSlideAPI(slideId);
+        synced = true;
+      } catch {}
+    }
+    const next = slides.filter((x) => x.id !== slideId);
+    setSlides(next);
+    saveHeroSlides(next);
+    showToast(synced ? "Slide deleted from database." : "Slide removed locally.");
+  };
+
+  // Store Settings (Connected to Backend API + Local fallback)
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    let synced = false;
+    try {
+      await updateStoreSettingsAPI({
+        store_phone: settingsDraft.storePhone,
+        store_email: settingsDraft.storeEmail,
+        dhaka_delivery: Number(settingsDraft.dhakaDelivery) || 0,
+        outside_dhaka_delivery: Number(settingsDraft.outsideDhakaDelivery) || 0,
+      });
+      synced = true;
+    } catch {}
+    saveSettings(settingsDraft);
+    showToast(
+      synced
+        ? "Store settings saved to database!"
+        : "Store settings saved locally (backend offline)."
+    );
   };
 
   // Export CSV Report
@@ -1128,9 +1293,7 @@ export default function AdminDashboardPage() {
                     </div>
                     <button
                       type="button"
-                      onClick={() =>
-                        saveCoupons(coupons.filter((x) => x.code !== c.code))
-                      }
+                      onClick={() => handleDeleteCoupon(c.code)}
                       className="text-red-700 underline cursor-pointer"
                     >
                       Delete
@@ -1147,7 +1310,10 @@ export default function AdminDashboardPage() {
               <h2 className="font-serif text-2xl text-[#4A0E17]">
                 Homepage Slideshow Manager
               </h2>
-              <form onSubmit={handleAddSlide} className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <form
+                onSubmit={handleAddSlide}
+                className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs"
+              >
                 <input
                   required
                   value={bTitle}
@@ -1211,11 +1377,7 @@ export default function AdminDashboardPage() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => {
-                        const next = slides.filter((x) => x.id !== s.id);
-                        setSlides(next);
-                        saveHeroSlides(next);
-                      }}
+                      onClick={() => handleDeleteSlide(s.id)}
                       className="text-red-700 underline cursor-pointer"
                     >
                       Remove
@@ -1310,11 +1472,7 @@ export default function AdminDashboardPage() {
           {/* STORE SETTINGS */}
           {tab === "settings" && (
             <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                saveSettings(settingsDraft);
-                showToast("Store settings saved!");
-              }}
+              onSubmit={handleSaveSettings}
               className="rounded-2xl border border-[#E6D5CC] bg-white p-6 space-y-4 max-w-2xl text-sm"
             >
               <h2 className="font-serif text-2xl text-[#4A0E17]">Store Settings</h2>
