@@ -1,5 +1,4 @@
-﻿import os
-from fastapi import FastAPI, Depends, HTTPException, Request
+from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
@@ -7,40 +6,16 @@ from pydantic import BaseModel
 from typing import Optional
 from jose import JWTError, jwt
 
-from slowapi import Limiter, _rate_limit_exceeded_handler
-from slowapi.util import get_remote_address
-from slowapi.errors import RateLimitExceeded
-
 import models, auth
 from database import engine, get_db, SessionLocal
 
 models.Base.metadata.create_all(bind=engine)
 
-is_prod = os.getenv("ENVIRONMENT") == "production"
-app = FastAPI(
-    title="Aura Fragrance World - Integrated Production API",
-    docs_url=None if is_prod else "/docs",
-    redoc_url=None if is_prod else "/redoc",
-    openapi_url=None if is_prod else "/openapi.json"
-)
-
-limiter = Limiter(key_func=get_remote_address)
-app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)  # type: ignore
-
-@app.middleware("http")
-async def add_security_headers(request: Request, call_next):
-    response = await call_next(request)
-    response.headers["X-Frame-Options"] = "DENY"
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-    response.headers["Content-Security-Policy"] = "default-src 'self'"
-    return response
-
+app = FastAPI(title="Aura Fragrance World - Integrated Production API")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[os.getenv("FRONTEND_URL", "http://localhost:3000")],
+    allow_origins=["http://localhost:3000", "*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -169,9 +144,7 @@ def register(user: UserRegister, db: Session = Depends(get_db)):
     }
 
 @app.post("/login", tags=["Authentication"])
-@limiter.limit("5/minute")
-def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
-
+def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
     email = form_data.username.strip().lower()
     user = db.query(models.User).filter(models.User.email == email).first()
     if user is None or not auth.verify_password(form_data.password, user.hashed_password):
@@ -537,4 +510,133 @@ def verify_otp(data: OTPVerify):
     if not is_valid:
         raise HTTPException(status_code=400, detail="Invalid or expired OTP code")
     return {"message": "OTP verified successfully", "verified": True}
+# ================= 6. COUPONS, HERO SLIDES & STORE SETTINGS =================
 
+class CouponCreate(BaseModel):
+    code: str
+    discount_percent: float
+    min_order: float = 0.0
+    active: bool = True
+    expiry: str = "2026-12-31"
+
+class HeroSlideCreate(BaseModel):
+    eyebrow: str = "FEATURED"
+    title: str
+    subtitle: str = ""
+    cta_label: str = "SHOP NOW"
+    product_id: Optional[str] = None
+    image: Optional[str] = None
+    price_note: str = "Available Nationwide in BD"
+
+class StoreSettingUpdate(BaseModel):
+    store_phone: str
+    store_email: str
+    dhaka_delivery: float
+    outside_dhaka_delivery: float
+
+# --- Coupons CRUD ---
+@app.get("/coupons", tags=["Storefront Config"])
+def get_coupons(db: Session = Depends(get_db)):
+    return db.query(models.Coupon).all()
+
+@app.post("/admin/coupons", tags=["Admin Panel"])
+def create_coupon(
+    data: CouponCreate,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(get_admin_user),
+):
+    code = data.code.strip().upper()
+    if db.query(models.Coupon).filter(models.Coupon.code == code).first():
+        raise HTTPException(status_code=400, detail="Coupon code already exists")
+    coupon = models.Coupon(
+        code=code,
+        discount_percent=data.discount_percent,
+        min_order=data.min_order,
+        active=data.active,
+        expiry=data.expiry,
+    )
+    db.add(coupon)
+    db.commit()
+    db.refresh(coupon)
+    return coupon
+
+@app.delete("/admin/coupons/{code}", tags=["Admin Panel"])
+def delete_coupon(
+    code: str,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(get_admin_user),
+):
+    coupon = db.query(models.Coupon).filter(models.Coupon.code == code.strip().upper()).first()
+    if not coupon:
+        raise HTTPException(status_code=404, detail="Coupon not found")
+    db.delete(coupon)
+    db.commit()
+    return {"message": "Coupon deleted"}
+
+# --- Hero Slides CRUD ---
+@app.get("/hero-slides", tags=["Storefront Config"])
+def get_hero_slides(db: Session = Depends(get_db)):
+    return db.query(models.HeroSlide).order_by(models.HeroSlide.id.desc()).all()
+
+@app.post("/admin/hero-slides", tags=["Admin Panel"])
+def create_hero_slide(
+    data: HeroSlideCreate,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(get_admin_user),
+):
+    slide = models.HeroSlide(
+        eyebrow=data.eyebrow,
+        title=data.title,
+        subtitle=data.subtitle,
+        cta_label=data.cta_label,
+        product_id=data.product_id,
+        image=data.image,
+        price_note=data.price_note,
+    )
+    db.add(slide)
+    db.commit()
+    db.refresh(slide)
+    return slide
+
+@app.delete("/admin/hero-slides/{slide_id}", tags=["Admin Panel"])
+def delete_hero_slide(
+    slide_id: int,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(get_admin_user),
+):
+    slide = db.query(models.HeroSlide).filter(models.HeroSlide.id == slide_id).first()
+    if not slide:
+        raise HTTPException(status_code=404, detail="Slide not found")
+    db.delete(slide)
+    db.commit()
+    return {"message": "Slide deleted"}
+
+# --- Store Settings ---
+@app.get("/settings", tags=["Storefront Config"])
+def get_store_settings(db: Session = Depends(get_db)):
+    setting = db.query(models.StoreSetting).first()
+    if not setting:
+        setting = models.StoreSetting()
+        db.add(setting)
+        db.commit()
+        db.refresh(setting)
+    return setting
+
+@app.put("/admin/settings", tags=["Admin Panel"])
+def update_store_settings(
+    data: StoreSettingUpdate,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(get_admin_user),
+):
+    setting = db.query(models.StoreSetting).first()
+    if not setting:
+        setting = models.StoreSetting(**data.dict())
+        db.add(setting)
+    else:
+        setting.store_phone = data.store_phone
+        setting.store_email = data.store_email
+        setting.dhaka_delivery = data.dhaka_delivery
+        setting.outside_dhaka_delivery = data.outside_dhaka_delivery
+    db.commit()
+    db.refresh(setting)
+    return setting
