@@ -224,3 +224,5 @@ __marimo__/
 backend/.env
 *.db
 *.sqlite3
+
+*.pem
