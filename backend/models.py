@@ -1,8 +1,9 @@
-﻿from typing import Optional, List
+from typing import Optional, List
 from datetime import datetime
 from sqlalchemy import String, Text, Float, Integer, Boolean, ForeignKey, DateTime
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from database import Base
+from sqlalchemy import Column, Integer, String, Float, Boolean
 
 class User(Base):
     __tablename__ = "users"
@@ -89,3 +90,35 @@ class ContactMessage(Base):
     subject: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
     message: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+class Coupon(Base):
+    __tablename__ = "coupons"
+
+    id = Column(Integer, primary_key=True, index=True)
+    code = Column(String, unique=True, index=True, nullable=False)
+    discount_percent = Column(Float, nullable=False)
+    min_order = Column(Float, default=0.0)
+    active = Column(Boolean, default=True)
+    expiry = Column(String, default="2026-12-31")
+
+
+class HeroSlide(Base):
+    __tablename__ = "hero_slides"
+
+    id = Column(Integer, primary_key=True, index=True)
+    eyebrow = Column(String, default="FEATURED")
+    title = Column(String, nullable=False)
+    subtitle = Column(String, default="")
+    cta_label = Column(String, default="SHOP NOW")
+    product_id = Column(String, nullable=True)
+    image = Column(String, nullable=True)
+    price_note = Column(String, default="Available Nationwide in BD")
+
+
+class StoreSetting(Base):
+    __tablename__ = "store_settings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    store_phone = Column(String, default="+880 1700-000000")
+    store_email = Column(String, default="support@aurafragrance.com")
+    dhaka_delivery = Column(Float, default=70.0)
+    outside_dhaka_delivery = Column(Float, default=130.0)
