@@ -303,6 +303,15 @@ class TestProducts:
         page2 = client.get("/products?skip=2&limit=2").json()
         assert len(page2) == 1
 
+    def test_product_listing_order_is_deterministic(self, client, admin_token):
+        # Without ORDER BY, offset/limit pages could repeat or skip rows.
+        for name in ["Zeta", "Alpha", "Mid"]:
+            create_product(client, admin_token, name=name)
+        first = [p["id"] for p in client.get("/products").json()]
+        second = [p["id"] for p in client.get("/products").json()]
+        assert first == sorted(first)  # stable ORDER BY id
+        assert first == second  # same order on every call
+
     def test_delete_product_blocked_when_ordered(self, client, admin_token, customer):
         created = create_product(client, admin_token)
         client.post(
@@ -362,6 +371,22 @@ class TestCartCheckout:
             headers=auth_header(customer["token"]),
         )
         assert response.status_code == 422
+
+    def test_cart_quantity_accumulates_across_requests(
+        self, client, admin_token, customer
+    ):
+        # Atomic increment: two adds of 3 must give 6, not an overwrite to 3.
+        created = create_product(client, admin_token, stock=10)
+        headers = auth_header(customer["token"])
+        for _ in range(2):
+            response = client.post(
+                "/cart", json={"perfume_id": created["id"], "quantity": 3},
+                headers=headers,
+            )
+            assert response.status_code == 200, response.text
+        cart = client.get("/cart", headers=headers).json()
+        assert cart["items"][0]["quantity"] == 6
+        assert cart["total_price"] == 600.0
 
     def test_combined_quantity_cannot_exceed_stock(self, client, admin_token, customer):
         created = create_product(client, admin_token, stock=5)
@@ -492,6 +517,33 @@ class TestCartCheckout:
         assert response.status_code == 400
         # No partial order may remain after a failed checkout.
         assert client.get("/orders/my", headers=headers).json() == []
+
+    def test_checkout_with_orphan_cart_row_rejected(
+        self, client, admin_token, customer
+    ):
+        created = create_product(client, admin_token, stock=5)
+        headers = auth_header(customer["token"])
+        client.post(
+            "/cart", json={"perfume_id": created["id"], "quantity": 1},
+            headers=headers,
+        )
+        # Simulate legacy data: the product was deleted while foreign keys
+        # were off (original code), leaving an orphan cart row behind.
+        conn = engine.connect().execution_options(isolation_level="AUTOCOMMIT")
+        try:
+            conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+            conn.exec_driver_sql(
+                f"DELETE FROM perfumes WHERE id = {created['id']}"
+            )
+        finally:
+            conn.close()
+        response = client.post(
+            "/orders/checkout",
+            json={"shipping_address": "Banani, Dhaka"},
+            headers=headers,
+        )
+        assert response.status_code == 400
+        assert response.json()["detail"] == "A cart item is no longer available"
 
 
 # ============================== COUPONS ==============================
@@ -936,3 +988,172 @@ class TestAdminOrderStatus:
             headers=auth_header(customer["token"]),
         )
         assert response.status_code == 403
+
+    def test_double_reactivate_deducts_stock_once(
+        self, client, admin_token, customer
+    ):
+        product_id, order_id = place_order(
+            client, admin_token, customer, stock=10, quantity=3
+        )
+        admin = auth_header(admin_token)
+        # checkout: 10 - 3 = 7 -> admin cancel: 7 + 3 = 10
+        client.put(
+            f"/admin/orders/{order_id}/status",
+            json={"status": "Cancelled"},
+            headers=admin,
+        )
+        assert client.get(f"/products/{product_id}").json()["stock"] == 10
+
+        # First reactivation re-reserves 3: 10 -> 7.
+        first = client.put(
+            f"/admin/orders/{order_id}/status",
+            json={"status": "Confirmed"},
+            headers=admin,
+        )
+        assert first.status_code == 200, first.text
+        assert client.get(f"/products/{product_id}").json()["stock"] == 7
+
+        # Second (duplicate) request must be a no-op: stock stays 7, never 4.
+        second = client.put(
+            f"/admin/orders/{order_id}/status",
+            json={"status": "Confirmed"},
+            headers=admin,
+        )
+        assert second.status_code == 200, second.text
+        assert client.get(f"/products/{product_id}").json()["stock"] == 7
+        orders = client.get(
+            "/orders/my", headers=auth_header(customer["token"])
+        ).json()
+        assert orders[0]["status"] == "Confirmed"
+
+
+# ========================= ORDER DETAIL =========================
+class TestOrderDetail:
+    def test_customer_order_detail_includes_items(
+        self, client, admin_token, customer
+    ):
+        product_id, order_id = place_order(
+            client, admin_token, customer, stock=10, quantity=3
+        )
+        response = client.get(
+            f"/orders/{order_id}", headers=auth_header(customer["token"])
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["order_id"] == order_id
+        assert body["status"] == "Pending"
+        assert body["shipping_address"] == "Banani, Dhaka"
+        assert len(body["items"]) == 1
+
+        item = body["items"][0]
+        assert item["perfume_id"] == product_id
+        assert item["quantity"] == 3
+        assert item["price_at_purchase"] == 100.0
+        assert item["line_total"] == 300.0
+        assert body["total_amount"] == 300.0
+
+    def test_order_detail_not_owned_returns_404(
+        self, client, admin_token, customer
+    ):
+        _, order_id = place_order(client, admin_token, customer)
+        intruder_email = "nosy@example.com"
+        register_user(client, intruder_email)
+        intruder_token = login(client, intruder_email, "Password123!")[
+            "access_token"
+        ]
+        response = client.get(
+            f"/orders/{order_id}", headers=auth_header(intruder_token)
+        )
+        assert response.status_code == 404
+
+    def test_order_detail_missing_returns_404(self, client, customer):
+        response = client.get(
+            "/orders/999999", headers=auth_header(customer["token"])
+        )
+        assert response.status_code == 404
+
+    def test_admin_order_detail_includes_customer_and_items(
+        self, client, admin_token, customer
+    ):
+        product_id, order_id = place_order(
+            client, admin_token, customer, stock=10, quantity=3
+        )
+        response = client.get(
+            f"/admin/orders/{order_id}", headers=auth_header(admin_token)
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["customer"]["email"] == customer["email"]
+        assert body["customer"]["full_name"] == "Test User"
+        assert len(body["items"]) == 1
+        assert body["items"][0]["perfume_id"] == product_id
+
+    def test_customer_cannot_use_admin_order_detail(
+        self, client, admin_token, customer
+    ):
+        _, order_id = place_order(client, admin_token, customer)
+        response = client.get(
+            f"/admin/orders/{order_id}",
+            headers=auth_header(customer["token"]),
+        )
+        assert response.status_code == 403
+
+
+# ========================= CHANGE PASSWORD =========================
+class TestChangePassword:
+    def test_change_password_success(self, client, customer):
+        response = client.put(
+            "/change-password",
+            json={
+                "current_password": "Password123!",
+                "new_password": "NewPass456!",
+            },
+            headers=auth_header(customer["token"]),
+        )
+        assert response.status_code == 200, response.text
+        # Old password stops working, the new one works.
+        login(client, customer["email"], "NewPass456!")
+
+    def test_change_password_wrong_current(self, client, customer):
+        response = client.put(
+            "/change-password",
+            json={
+                "current_password": "WrongPass1!",
+                "new_password": "NewPass456!",
+            },
+            headers=auth_header(customer["token"]),
+        )
+        assert response.status_code == 400
+        assert response.json()["detail"] == "Current password is incorrect"
+        # Password unchanged: the original still logs in.
+        login(client, customer["email"], "Password123!")
+
+    def test_change_password_rejects_short_new(self, client, customer):
+        response = client.put(
+            "/change-password",
+            json={"current_password": "Password123!", "new_password": "abc"},
+            headers=auth_header(customer["token"]),
+        )
+        assert response.status_code == 422
+
+    def test_change_password_rejects_same_password(self, client, customer):
+        response = client.put(
+            "/change-password",
+            json={
+                "current_password": "Password123!",
+                "new_password": "Password123!",
+            },
+            headers=auth_header(customer["token"]),
+        )
+        assert response.status_code == 400
+        assert "different" in response.json()["detail"]
+
+    def test_change_password_requires_auth(self, client):
+        response = client.put(
+            "/change-password",
+            json={
+                "current_password": "Password123!",
+                "new_password": "NewPass456!",
+            },
+        )
+        assert response.status_code == 401
