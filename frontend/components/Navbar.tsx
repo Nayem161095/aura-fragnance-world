@@ -46,7 +46,7 @@ export default function Navbar() {
         (p) =>
           p.name.toLowerCase().includes(q) ||
           p.brand.toLowerCase().includes(q) ||
-          p.category.toLowerCase().includes(q) ||
+          p.category.toLowerCase().includes(q) || (p.gender && p.gender.toLowerCase().includes(q)) || (q === "woman" && p.gender?.toLowerCase() === "women") || (q === "man" && p.gender?.toLowerCase() === "men") ||
           p.alcoholType.toLowerCase().includes(q) ||
           p.notes.top.some((n) => n.toLowerCase().includes(q)) ||
           p.notes.middle.some((n) => n.toLowerCase().includes(q)) ||
