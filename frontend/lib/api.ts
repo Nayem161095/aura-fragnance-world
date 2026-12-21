@@ -367,3 +367,68 @@ export function toggleCustomerBlockStatus(email: string): User[] {
   saveLocalUsers(updated);
   return updated.map(({ password: _p, ...u }) => u);
 }
+
+// ================= COUPONS, HERO SLIDES & SETTINGS APIs =================
+
+export async function fetchCouponsAPI() {
+  const res = await fetch(`${API_BASE_URL}/coupons`, { headers: getAuthHeaders() });
+  return res.ok ? res.json() : [];
+}
+
+export async function createCouponAPI(data: Record<string, any>) {
+  const res = await fetch(`${API_BASE_URL}/admin/coupons`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) throw new Error("Failed to create coupon");
+  return res.json();
+}
+
+export async function deleteCouponAPI(couponId: number | string) {
+  const res = await fetch(`${API_BASE_URL}/admin/coupons/${couponId}`, {
+    method: "DELETE",
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) throw new Error("Failed to delete coupon");
+  return res.json();
+}
+
+export async function fetchHeroSlidesAPI() {
+  const res = await fetch(`${API_BASE_URL}/hero-slides`, { headers: getAuthHeaders() });
+  return res.ok ? res.json() : [];
+}
+
+export async function createHeroSlideAPI(data: Record<string, any>) {
+  const res = await fetch(`${API_BASE_URL}/admin/hero-slides`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) throw new Error("Failed to create hero slide");
+  return res.json();
+}
+
+export async function deleteHeroSlideAPI(slideId: number | string) {
+  const res = await fetch(`${API_BASE_URL}/admin/hero-slides/${slideId}`, {
+    method: "DELETE",
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) throw new Error("Failed to delete hero slide");
+  return res.json();
+}
+
+export async function fetchStoreSettingsAPI() {
+  const res = await fetch(`${API_BASE_URL}/store-settings`, { headers: getAuthHeaders() });
+  return res.ok ? res.json() : null;
+}
+
+export async function updateStoreSettingsAPI(data: Record<string, any>) {
+  const res = await fetch(`${API_BASE_URL}/admin/store-settings`, {
+    method: "PUT",
+    headers: getAuthHeaders(),
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) throw new Error("Failed to update store settings");
+  return res.json();
+}
