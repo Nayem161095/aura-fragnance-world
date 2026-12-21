@@ -1259,3 +1259,4 @@ def verify_otp(request: Request, data: OTPVerify):
         raise HTTPException(status_code=400, detail="Invalid or expired OTP code")
     return {"message": "OTP verified successfully", "verified": True}
 
+
