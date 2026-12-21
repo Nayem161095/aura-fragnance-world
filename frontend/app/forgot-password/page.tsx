@@ -72,7 +72,7 @@ export default function ForgotPasswordPage() {
       const res = await fetch(`${API_BASE_URL}/reset-password`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), new_password: newPassword }),
+        body: JSON.stringify({ email: email.trim(), new_password: newPassword, otp: otp.trim() }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Failed to reset password.");
