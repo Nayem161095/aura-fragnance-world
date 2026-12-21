@@ -21,13 +21,16 @@ load_dotenv()
 
 logger = logging.getLogger("aura.otp")
 
-OTP_TTL_SECONDS = 300  # 5 minutes
+# [1] OTP RULES: Code er meyad 300 sec (5 min) ar maximum 5 bar bhul try kora jabe. Sir bolle ei 2ta number change korbe
+OTP_TTL_SECONDS = 300
+OTP_COOLDOWN_SECONDS = 60  # [5] EMAIL COOLDOWN: Ekta email e 60 sec er age abar OTP pathano jabe na  # 5 minutes
 MAX_OTP_ATTEMPTS = 5
 
 # email -> {"code": str, "expires_at": float (monotonic), "attempts": int}
 otp_store: dict[str, dict] = {}
 
 
+# [2] RANDOM 6-DIGIT OTP: Secrets module diye secure 6-digit OTP code banay
 def generate_otp() -> str:
     return f"{secrets.randbelow(1_000_000):06d}"
 
@@ -38,6 +41,7 @@ def _purge_expired() -> None:
         del otp_store[key]
 
 
+# [3] SEND GMAIL OTP: .env theke SENDER_EMAIL ar APP_PASSWORD niye SMTP diye Gmail e OTP pathay
 def send_otp_email(receiver_email: str) -> bool:
     sender_email = os.getenv("SENDER_EMAIL", "").strip()
     app_password = os.getenv("APP_PASSWORD", "").strip()
@@ -82,6 +86,7 @@ def send_otp_email(receiver_email: str) -> bool:
     return True
 
 
+# [4] VERIFY OTP: Code thik kina check kore; 5 bar er beshi bhul korle code delete kore block kore dey
 def verify_otp_code(email: str, code: str, consume: bool = True) -> bool:
     clean_email = email.strip().lower()
     _purge_expired()
