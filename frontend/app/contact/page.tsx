@@ -38,6 +38,22 @@ export default function ContactPage() {
       setError("Please fill in your name, email, and message.");
       return;
     }
+    if (!/^[a-zA-Z\s.'-]{3,}$/.test(cleanName)) {
+      setError("Please enter a valid name (at least 3 letters, no numbers).");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+      setError("Please enter a valid email address.");
+      return;
+    }
+    if (cleanPhone && !/^(?:\+?88)?01[3-9]\d{8}$/.test(cleanPhone.replace(/[\s-]/g, ""))) {
+      setError("Please enter a valid 11-digit Bangladeshi mobile number (e.g., 017XXXXXXXX).");
+      return;
+    }
+    if (cleanMessage.length < 10 || !/[aeiouAEIOU]/.test(cleanMessage) || /(.){3,}/.test(cleanMessage)) {
+      setError("Please write a meaningful message (at least 10 characters).");
+      return;
+    }
 
     // backend/main.py-এর ContactCreate স্কিমায় phone ফিল্ড না থাকায়
     // মেসেজের সাথে ফোন নম্বর যুক্ত করে পাঠানো হচ্ছে।
