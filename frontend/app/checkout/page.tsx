@@ -73,16 +73,22 @@ export default function CheckoutPage() {
       );
       return;
     }
-    if (fullAddress.trim().length < 5) {
-      setError("Delivery address must be at least 5 characters long.");
+    if (!/^[a-zA-Z\s.'-]{3,}$/.test(fullName.trim())) {
+      setError("Please enter a valid full name (at least 3 letters, no numbers).");
       return;
     }
-    if (subtotal < settings.minOrderAmount) {
-      setError(
-        `Minimum order amount is ${formatBDT(settings.minOrderAmount)}. Please add more items.`
-      );
+    const cleanPhone = phone.replace(/[\s-]/g, "");
+    if (!/^(?:\+?88)?01[3-9]\d{8}$/.test(cleanPhone)) {
+      setError("Please enter a valid 11-digit Bangladeshi mobile number (e.g., 017XXXXXXXX).");
       return;
     }
+    const addr = fullAddress.trim();
+    const words = addr.split(/[\s,/-]+/).filter(Boolean);
+    if (addr.length < 12 || words.length < 2 || !/[aeiouAEIOU]/.test(addr) || /(.){3,}/.test(addr)) {
+      setError("Please enter a complete street address (House, Road, Area, Thana).");
+      return;
+    }
+
     if (!acceptedTerms) {
       setError("Please accept the terms and conditions to place your order.");
       return;
