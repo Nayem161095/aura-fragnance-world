@@ -18,6 +18,12 @@ export default function ContactPage() {
 
   const whatsappDigits = settings.storePhone.replace(/[^0-9]/g, "");
 
+  const cNameErr = name.trim() && !/^[a-zA-Z\s.'-]{3,}$/.test(name.trim()) ? "At least 3 letters, no numbers." : "";
+  const cEmailErr = email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim()) ? "Enter a valid email address." : "";
+  const cPhoneErr = phone.trim() && !/^(?:\+?88)?01[3-9]\d{8}$/.test(phone.replace(/[\s-]/g, "")) ? "Enter valid 11-digit BD number (017XXXXXXXX)." : "";
+  const cSubjErr = subject.trim() && (!/^[a-zA-Z\s.,?!'-]{4,}$/.test(subject.trim()) || !/[aeiouAEIOU]{1}/.test(subject) || /[bcdfghjklmnpqrstvwxyzBCDFGHJKLMNPQRSTVWXYZ]{5,}/.test(subject) || /(.)\1{3,}/.test(subject)) ? "Enter a valid subject (letters only, min 4 chars)." : "";
+  const cMsgErr = message.trim() && (message.trim().length < 10 || !/[aeiouAEIOU]/.test(message) || /(.)\1{3,}/.test(message)) ? "Write a meaningful message (min 10 chars)." : "";
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmitting) return;
@@ -212,42 +218,54 @@ export default function ContactPage() {
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Your Name"
-                  className="rounded-lg border border-[#E6D5CC] px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#4A0E17]"
-                />
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="Email Address"
-                  className="rounded-lg border border-[#E6D5CC] px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#4A0E17]"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                <div>
+                  <input
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Your Name"
+                    className={`w-full rounded-lg border px-3.5 py-2.5 text-sm focus:outline-none ${cNameErr ? "border-red-500 bg-red-50/40" : name.trim() ? "border-emerald-500" : "border-[#E6D5CC]"}`}
+                  />
+                  {cNameErr && <p className="mt-1 rounded bg-red-600 text-white px-2 py-0.5 text-[11px]">! {cNameErr}</p>}
+                </div>
+                <div>
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Email Address"
+                    className={`w-full rounded-lg border px-3.5 py-2.5 text-sm focus:outline-none ${cEmailErr ? "border-red-500 bg-red-50/40" : email.trim() ? "border-emerald-500" : "border-[#E6D5CC]"}`}
+                  />
+                  {cEmailErr && <p className="mt-1 rounded bg-red-600 text-white px-2 py-0.5 text-[11px]">! {cEmailErr}</p>}
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <input
-                  type="tel"
-                  required
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="Phone Number"
-                  className="rounded-lg border border-[#E6D5CC] px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#4A0E17]"
-                />
-                <input
-                  type="text"
-                  required
-                  value={subject}
-                  onChange={(e) => setSubject(e.target.value)}
-                  placeholder="Subject"
-                  className="rounded-lg border border-[#E6D5CC] px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#4A0E17]"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                <div>
+                  <input
+                    type="tel"
+                    required
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="Phone Number"
+                    className={`w-full rounded-lg border px-3.5 py-2.5 text-sm focus:outline-none ${cPhoneErr ? "border-red-500 bg-red-50/40" : phone.trim() ? "border-emerald-500" : "border-[#E6D5CC]"}`}
+                  />
+                  {cPhoneErr && <p className="mt-1 rounded bg-red-600 text-white px-2 py-0.5 text-[11px]">! {cPhoneErr}</p>}
+                </div>
+                <div>
+                  <input
+                    type="text"
+                    required
+                    value={subject}
+                    onChange={(e) => setSubject(e.target.value)}
+                    placeholder="Subject"
+                    className={`w-full rounded-lg border px-3.5 py-2.5 text-sm focus:outline-none ${cSubjErr ? "border-red-500 bg-red-50/40" : subject.trim() ? "border-emerald-500" : "border-[#E6D5CC]"}`}
+                  />
+                  {cSubjErr && <p className="mt-1 rounded bg-red-600 text-white px-2 py-0.5 text-[11px]">! {cSubjErr}</p>}
+                </div>
               </div>
 
               <textarea
@@ -256,7 +274,10 @@ export default function ContactPage() {
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 placeholder="Write your message..."
-                className="w-full rounded-lg border border-[#E6D5CC] px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#4A0E17]"
+                className={`w-full rounded-lg border px-3.5 py-2.5 text-sm focus:outline-none ${cMsgErr ? "border-red-500 bg-red-50/40" : message.trim() ? "border-emerald-500" : "border-[#E6D5CC]"}`}
+              />
+              {cMsgErr && <p className="mt-1 rounded bg-red-600 text-white px-2 py-0.5 text-[11px]">? {cMsgErr}</p>}
+              <span className="hidden"
               />
 
               <div className="flex flex-wrap items-center justify-between gap-4 pt-2">

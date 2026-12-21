@@ -61,6 +61,9 @@ export default function CheckoutPage() {
         ? settings.dhakaDelivery
         : settings.outsideDhakaDelivery;
   const grandTotal = Math.max(0, subtotal - discount + deliveryCharge);
+  const nameErr = fullName.trim() && !/^[a-zA-Z\s.'-]{3,}$/.test(fullName.trim()) ? "At least 3 letters, no numbers." : "";
+  const phoneErr = phone.trim() && !/^(?:\+?88)?01[3-9]\d{8}$/.test(phone.replace(/[\s-]/g, "")) ? "Enter valid 11-digit BD number (017XXXXXXXX)." : "";
+  const addrErr = fullAddress.trim() && (fullAddress.trim().length < 6 || !/[a-zA-Z]/.test(fullAddress) || !/[aeiouAEIOU]/.test(fullAddress) || /(.)\1{3,}/.test(fullAddress)) ? "Enter a valid BD address (min 6 chars)." : "";
 
   const handleConfirmOrder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -271,7 +274,10 @@ export default function CheckoutPage() {
                           required
                           value={fullName}
                           onChange={(e) => setFullName(e.target.value)}
-                          className="w-full rounded-lg border border-[#E6D5CC] px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#4A0E17]"
+                          className={`w-full rounded-lg border px-3.5 py-2.5 text-sm focus:outline-none ${nameErr ? "border-red-500 bg-red-50/40" : fullName.trim() ? "border-emerald-500" : "border-[#E6D5CC]"}`}
+                        />
+                        {nameErr && <p className="mt-1 rounded bg-red-600 text-white px-2 py-0.5 text-[11px]">? {nameErr}</p>}
+                        <span className="hidden"
                         />
                       </div>
                       <div>
@@ -284,7 +290,10 @@ export default function CheckoutPage() {
                           value={phone}
                           onChange={(e) => setPhone(e.target.value)}
                           placeholder="017XXXXXXXX"
-                          className="w-full rounded-lg border border-[#E6D5CC] px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#4A0E17]"
+                          className={`w-full rounded-lg border px-3.5 py-2.5 text-sm focus:outline-none ${phoneErr ? "border-red-500 bg-red-50/40" : phone.trim() ? "border-emerald-500" : "border-[#E6D5CC]"}`}
+                        />
+                        {phoneErr && <p className="mt-1 rounded bg-red-600 text-white px-2 py-0.5 text-[11px]">? {phoneErr}</p>}
+                        <span className="hidden"
                         />
                       </div>
                     </div>
@@ -328,7 +337,10 @@ export default function CheckoutPage() {
                         value={fullAddress}
                         onChange={(e) => setFullAddress(e.target.value)}
                         placeholder="e.g. House 12, Road 5, Dhanmondi, Dhaka"
-                        className="w-full rounded-lg border border-[#E6D5CC] px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#4A0E17]"
+                        className={`w-full rounded-lg border px-3.5 py-2.5 text-sm focus:outline-none ${addrErr ? "border-red-500 bg-red-50/40" : fullAddress.trim() ? "border-emerald-500" : "border-[#E6D5CC]"}`}
+                      />
+                      {addrErr && <p className="mt-1 rounded bg-red-600 text-white px-2 py-0.5 text-[11px]">? {addrErr}</p>}
+                      <span className="hidden"
                       />
                     </div>
                   </div>
