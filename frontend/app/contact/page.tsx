@@ -146,7 +146,7 @@ export default function ContactPage() {
               <p className="text-[10px] uppercase tracking-[0.2em] text-[#D4AF8F]">
                 Location
               </p>
-              <p className="mt-1">{settings.storeAddress}</span></p>
+              <p className="mt-1">{settings.storeAddress}</p>
               <p className="text-xs text-[#FDFBF9]/70 mt-0.5">
                 Dhaka Division · Nationwide BD Delivery
               </p>
@@ -228,7 +228,7 @@ export default function ContactPage() {
                     placeholder="Your Name"
                     className={`w-full rounded-lg border px-3.5 py-2.5 text-sm focus:outline-none ${cNameErr ? "border-red-500 bg-red-50/40" : name.trim() ? "border-emerald-500" : "border-[#E6D5CC]"}`}
                   />
-                  {cNameErr && <p className="mt-1.5 flex items-center gap-1.5 rounded-lg bg-[#FFF5F5] border border-[#F5C2C7] text-[#842029] px-3 py-1.5 text-xs font-medium shadow-sm"><span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#842029] text-white text-[10px] font-bold">!</span><span>{cNameErr}</span></p>}
+                  {cNameErr && <p className="mt-1.5 flex items-center gap-1.5 rounded-lg bg-[#FFF5F5] border border-[#F5C2C7] text-[#842029] px-3 py-1.5 text-xs font-medium shadow-sm"><span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#842029] text-white text-[10px] font-bold">!</span><span>{cNameErr}</p>}
                 </div>
                 <div>
                   <input
@@ -239,7 +239,7 @@ export default function ContactPage() {
                     placeholder="Email Address"
                     className={`w-full rounded-lg border px-3.5 py-2.5 text-sm focus:outline-none ${cEmailErr ? "border-red-500 bg-red-50/40" : email.trim() ? "border-emerald-500" : "border-[#E6D5CC]"}`}
                   />
-                  {cEmailErr && <p className="mt-1.5 flex items-center gap-1.5 rounded-lg bg-[#FFF5F5] border border-[#F5C2C7] text-[#842029] px-3 py-1.5 text-xs font-medium shadow-sm"><span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#842029] text-white text-[10px] font-bold">!</span><span>{cEmailErr}</span></p>}
+                  {cEmailErr && <p className="mt-1.5 flex items-center gap-1.5 rounded-lg bg-[#FFF5F5] border border-[#F5C2C7] text-[#842029] px-3 py-1.5 text-xs font-medium shadow-sm"><span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#842029] text-white text-[10px] font-bold">!</span><span>{cEmailErr}</p>}
                 </div>
               </div>
 
@@ -253,7 +253,7 @@ export default function ContactPage() {
                     placeholder="Phone Number"
                     className={`w-full rounded-lg border px-3.5 py-2.5 text-sm focus:outline-none ${cPhoneErr ? "border-red-500 bg-red-50/40" : phone.trim() ? "border-emerald-500" : "border-[#E6D5CC]"}`}
                   />
-                  {cPhoneErr && <p className="mt-1.5 flex items-center gap-1.5 rounded-lg bg-[#FFF5F5] border border-[#F5C2C7] text-[#842029] px-3 py-1.5 text-xs font-medium shadow-sm"><span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#842029] text-white text-[10px] font-bold">!</span><span>{cPhoneErr}</span></p>}
+                  {cPhoneErr && <p className="mt-1.5 flex items-center gap-1.5 rounded-lg bg-[#FFF5F5] border border-[#F5C2C7] text-[#842029] px-3 py-1.5 text-xs font-medium shadow-sm"><span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#842029] text-white text-[10px] font-bold">!</span><span>{cPhoneErr}</p>}
                 </div>
                 <div>
                   <input
@@ -264,7 +264,7 @@ export default function ContactPage() {
                     placeholder="Subject"
                     className={`w-full rounded-lg border px-3.5 py-2.5 text-sm focus:outline-none ${cSubjErr ? "border-red-500 bg-red-50/40" : subject.trim() ? "border-emerald-500" : "border-[#E6D5CC]"}`}
                   />
-                  {cSubjErr && <p className="mt-1.5 flex items-center gap-1.5 rounded-lg bg-[#FFF5F5] border border-[#F5C2C7] text-[#842029] px-3 py-1.5 text-xs font-medium shadow-sm"><span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#842029] text-white text-[10px] font-bold">!</span><span>{cSubjErr}</span></p>}
+                  {cSubjErr && <p className="mt-1.5 flex items-center gap-1.5 rounded-lg bg-[#FFF5F5] border border-[#F5C2C7] text-[#842029] px-3 py-1.5 text-xs font-medium shadow-sm"><span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#842029] text-white text-[10px] font-bold">!</span><span>{cSubjErr}</p>}
                 </div>
               </div>
 
@@ -276,7 +276,7 @@ export default function ContactPage() {
                 placeholder="Write your message..."
                 className={`w-full rounded-lg border px-3.5 py-2.5 text-sm focus:outline-none ${cMsgErr ? "border-red-500 bg-red-50/40" : message.trim() ? "border-emerald-500" : "border-[#E6D5CC]"}`}
               />
-              {cMsgErr && <p className="mt-1.5 flex items-center gap-1.5 rounded-lg bg-[#FFF5F5] border border-[#F5C2C7] text-[#842029] px-3 py-1.5 text-xs font-medium shadow-sm">? {cMsgErr}</span></p>}
+              {cMsgErr && <p className="mt-1.5 flex items-center gap-1.5 rounded-lg bg-[#FFF5F5] border border-[#F5C2C7] text-[#842029] px-3 py-1.5 text-xs font-medium shadow-sm">? {cMsgErr}</p>}
               <span className="hidden"
               />
 

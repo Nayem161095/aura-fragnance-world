@@ -276,7 +276,7 @@ export default function CheckoutPage() {
                           onChange={(e) => setFullName(e.target.value)}
                           className={`w-full rounded-lg border px-3.5 py-2.5 text-sm focus:outline-none ${nameErr ? "border-red-500 bg-red-50/40" : fullName.trim() ? "border-emerald-500" : "border-[#E6D5CC]"}`}
                         />
-                        {nameErr && <p className="mt-1.5 flex items-center gap-1.5 rounded-lg bg-[#FFF5F5] border border-[#F5C2C7] text-[#842029] px-3 py-1.5 text-xs font-medium shadow-sm">? {nameErr}</span></p>}
+                        {nameErr && <p className="mt-1.5 flex items-center gap-1.5 rounded-lg bg-[#FFF5F5] border border-[#F5C2C7] text-[#842029] px-3 py-1.5 text-xs font-medium shadow-sm">? {nameErr}</p>}
                         <span className="hidden"
                         />
                       </div>
@@ -292,7 +292,7 @@ export default function CheckoutPage() {
                           placeholder="017XXXXXXXX"
                           className={`w-full rounded-lg border px-3.5 py-2.5 text-sm focus:outline-none ${phoneErr ? "border-red-500 bg-red-50/40" : phone.trim() ? "border-emerald-500" : "border-[#E6D5CC]"}`}
                         />
-                        {phoneErr && <p className="mt-1.5 flex items-center gap-1.5 rounded-lg bg-[#FFF5F5] border border-[#F5C2C7] text-[#842029] px-3 py-1.5 text-xs font-medium shadow-sm">? {phoneErr}</span></p>}
+                        {phoneErr && <p className="mt-1.5 flex items-center gap-1.5 rounded-lg bg-[#FFF5F5] border border-[#F5C2C7] text-[#842029] px-3 py-1.5 text-xs font-medium shadow-sm">? {phoneErr}</p>}
                         <span className="hidden"
                         />
                       </div>
@@ -315,7 +315,7 @@ export default function CheckoutPage() {
                                   : "border-[#E6D5CC] text-[#6E5659]"
                               }`}
                             >
-                              <p>{zone}</span></p>
+                              <p>{zone}</p>
                               <p className="text-[11px] mt-0.5">
                                 {zone === "Inside Dhaka"
                                   ? `${formatBDT(settings.dhakaDelivery)} · 24-48 hrs`
@@ -339,7 +339,7 @@ export default function CheckoutPage() {
                         placeholder="e.g. House 12, Road 5, Dhanmondi, Dhaka"
                         className={`w-full rounded-lg border px-3.5 py-2.5 text-sm focus:outline-none ${addrErr ? "border-red-500 bg-red-50/40" : fullAddress.trim() ? "border-emerald-500" : "border-[#E6D5CC]"}`}
                       />
-                      {addrErr && <p className="mt-1.5 flex items-center gap-1.5 rounded-lg bg-[#FFF5F5] border border-[#F5C2C7] text-[#842029] px-3 py-1.5 text-xs font-medium shadow-sm">? {addrErr}</span></p>}
+                      {addrErr && <p className="mt-1.5 flex items-center gap-1.5 rounded-lg bg-[#FFF5F5] border border-[#F5C2C7] text-[#842029] px-3 py-1.5 text-xs font-medium shadow-sm">? {addrErr}</p>}
                       <span className="hidden"
                       />
                     </div>
@@ -410,7 +410,7 @@ export default function CheckoutPage() {
                           className="h-12 w-12 rounded-lg object-cover bg-white border border-[#E6D5CC]"
                         />
                         <div className="min-w-0 flex-1 text-xs">
-                          <p className="font-semibold truncate">{item.name}</span></p>
+                          <p className="font-semibold truncate">{item.name}</p>
                           <p className="text-[#6E5659]">
                             {item.size} × {item.quantity}
                           </p>
