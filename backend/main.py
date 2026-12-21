@@ -14,7 +14,7 @@ from pydantic import field_validator, BaseModel, Field
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import ObjectDeletedError
@@ -114,13 +114,19 @@ app = FastAPI(
 def client_address(request: Request) -> str:
     """Rate-limit key = client IP.
 
-    X-Forwarded-For is only trusted when TRUST_PROXY is explicitly enabled;
-    otherwise a client could spoof the header to rotate its own key.
+    X-Forwarded-For is only trusted when TRUST_PROXY is explicitly enabled.
+    Even then the right-most non-loopback hop is used: appending proxies
+    (nginx $proxy_add_x_forwarded_for) put the real client last, while the
+    left-most value is attacker-controlled and must never win.
     """
     if os.getenv("TRUST_PROXY", "").strip().lower() in {"1", "true", "yes"}:
         forwarded = request.headers.get("X-Forwarded-For")
         if forwarded:
-            return forwarded.split(",")[0].strip()
+            hops = [h.strip() for h in forwarded.split(",") if h.strip()]
+            for hop in reversed(hops):
+                if hop not in {"127.0.0.1", "::1", "localhost"}:
+                    return hop
+            return hops[0]
     return get_remote_address(request)
 
 
@@ -518,6 +524,14 @@ def get_all_brands(db: Session = Depends(get_db)):
     return db.query(models.Brand).all()
 
 
+# Gender aliases so typed variants like "woMAn"/"woman" still match Women/Men.
+_GENDER_ALIASES = {
+    "woman": "Women", "women": "Women", "womens": "Women",
+    "man": "Men", "men": "Men", "mens": "Men",
+    "unisex": "Unisex",
+}
+
+
 # List products with multi-field case-insensitive search (?q=) and category, brand, and gender filters
 @app.get("/products", tags=["Public Store"])
 def get_products(
@@ -529,27 +543,32 @@ def get_products(
     limit: int = Query(100, ge=1, le=100),
     db: Session = Depends(get_db),
 ):
-    query = db.query(models.Perfume)
+    # Join Brand/Category exactly ONCE (outer). No filter below ever re-joins,
+    # so ?q= + ?category=/?brand= can never produce an ambiguous-column error.
+    query = db.query(models.Perfume).outerjoin(models.Brand).outerjoin(models.Category)
     if q and q.strip():
-        term = f"%{q.strip()}%"
-        query = (
-            query.outerjoin(models.Brand)
-            .outerjoin(models.Category)
-            .filter(
-                models.Perfume.name.ilike(term)
-                | models.Perfume.description.ilike(term)
-                | models.Perfume.gender.ilike(term)
-                | models.Brand.name.ilike(term)
-                | models.Category.name.ilike(term)
-            )
-            .distinct()
-        )
+        raw = q.strip()
+        term = f"%{raw}%"
+        conditions = [
+            models.Perfume.name.ilike(term),
+            models.Perfume.description.ilike(term),
+            models.Perfume.gender.ilike(term),
+            models.Brand.name.ilike(term),
+            models.Category.name.ilike(term),
+        ]
+        alias = _GENDER_ALIASES.get(raw.lower())
+        if alias:
+            # "woMAn" lowercases to "woman", which never substring-matches
+            # "Women" - map gender words explicitly instead.
+            conditions.append(models.Perfume.gender.ilike(alias))
+        query = query.filter(or_(*conditions)).distinct()
     if category:
-        query = query.join(models.Category).filter(models.Category.name.ilike(category))
+        query = query.filter(models.Category.name.ilike(category))
     if brand:
-        query = query.join(models.Brand).filter(models.Brand.name.ilike(brand))
+        query = query.filter(models.Brand.name.ilike(brand))
     if gender:
-        query = query.filter(models.Perfume.gender.ilike(gender))
+        gender_term = _GENDER_ALIASES.get(gender.strip().lower(), gender.strip())
+        query = query.filter(models.Perfume.gender.ilike(gender_term))
 
     # Deterministic order: offset/limit pagination is undefined without
     # ORDER BY - rows could repeat or vanish between pages.
@@ -1375,4 +1394,17 @@ def verify_otp(request: Request, data: OTPVerify):
     return {"message": "OTP verified successfully", "verified": True}
 
 
+if __name__ == "__main__":
+    # proxy_headers=False: uvicorn must NOT rewrite scope["client"] from
+    # X-Forwarded-For before the app runs - otherwise client_address()'s
+    # TRUST_PROXY gate is bypassed and rate-limit keys become attacker
+    # controlled. Behind a real proxy run with TRUST_PROXY=true instead;
+    # the application parses the header itself.
+    import uvicorn
 
+    uvicorn.run(
+        "main:app",
+        host="0.0.0.0",
+        port=int(os.getenv("PORT", "8000")),
+        proxy_headers=False,
+    )
