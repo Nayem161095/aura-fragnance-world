@@ -5,6 +5,14 @@ import Link from "next/link";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { useAuth } from "@/context/AuthContext";
 import { OrderRecord, useStore } from "@/context/StoreContext";
+import {
+  ApiError,
+  addToCartAPI,
+  checkoutOrderAPI,
+  fetchCartAPI,
+  getToken,
+  removeFromCartAPI,
+} from "@/lib/api";
 import { formatBDT } from "@/lib/products";
 
 export default function CheckoutPage() {
@@ -14,13 +22,18 @@ export default function CheckoutPage() {
   const selectedItems = cart.filter((i) => i.selected);
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
-  const [area, setArea] = useState<"Inside Dhaka" | "Outside Dhaka">("Inside Dhaka");
+  const [area, setArea] = useState<"Inside Dhaka" | "Outside Dhaka">(
+    "Inside Dhaka"
+  );
   const [fullAddress, setFullAddress] = useState("");
   const [paymentMethod, setPaymentMethod] =
     useState<OrderRecord["paymentMethod"]>("COD");
   const [acceptedTerms, setAcceptedTerms] = useState(true);
-  const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
+  const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(
+    null
+  );
   const [error, setError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -49,12 +62,19 @@ export default function CheckoutPage() {
         : settings.outsideDhakaDelivery;
   const grandTotal = Math.max(0, subtotal - discount + deliveryCharge);
 
-  const handleConfirmOrder = (e: React.FormEvent) => {
+  const handleConfirmOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setError("");
 
     if (!fullName.trim() || !phone.trim() || !fullAddress.trim()) {
-      setError("Please fill in your full name, phone number, and delivery address.");
+      setError(
+        "Please fill in your full name, phone number, and delivery address."
+      );
+      return;
+    }
+    if (fullAddress.trim().length < 5) {
+      setError("Delivery address must be at least 5 characters long.");
       return;
     }
     if (subtotal < settings.minOrderAmount) {
@@ -68,21 +88,88 @@ export default function CheckoutPage() {
       return;
     }
 
-    const created = placeOrder({
-      customerName: fullName.trim(),
-      customerEmail: user?.email || "guest@aurafragrance.com",
-      customerPhone: phone.trim(),
-      address: fullAddress.trim(),
-      area,
-      paymentMethod,
-      items: selectedItems,
-      subtotal,
-      discount,
-      deliveryCharge,
-      total: grandTotal,
-      couponCode: appliedCoupon?.code,
-    });
-    setConfirmedOrder(created);
+    const shippingAddress = `${fullAddress.trim()} (${area})`;
+    const token = getToken();
+    const numericItems = selectedItems.filter((i) =>
+      /^\d+$/.test(String(i.productId))
+    );
+    const canSyncBackend =
+      Boolean(token && !token.startsWith("local-")) &&
+      numericItems.length === selectedItems.length &&
+      selectedItems.length > 0;
+
+    setIsSubmitting(true);
+    try {
+      if (canSyncBackend) {
+        if (user?.role === "admin") {
+          setError(
+            "Admin accounts cannot place customer orders. Please sign in as a customer."
+          );
+          return;
+        }
+
+        // Sync backend cart to match selected items before checkout
+        const serverCart = await fetchCartAPI();
+        for (const existing of serverCart.items) {
+          await removeFromCartAPI(existing.cart_item_id);
+        }
+        for (const item of numericItems) {
+          await addToCartAPI(item.productId, item.quantity);
+        }
+
+        const apiRes = await checkoutOrderAPI({
+          shipping_address: shippingAddress,
+          coupon_code: appliedCoupon?.code || null,
+        });
+
+        const created = placeOrder({
+          id: String(apiRes.order_id),
+          customerName: fullName.trim(),
+          customerEmail: user?.email || "guest@aurafragrance.com",
+          customerPhone: phone.trim(),
+          address: fullAddress.trim(),
+          shippingAddress,
+          area,
+          paymentMethod,
+          items: selectedItems,
+          subtotal: Number(apiRes.subtotal ?? subtotal),
+          discount: Number(apiRes.discount ?? discount),
+          deliveryCharge,
+          total: Number(apiRes.total_amount ?? subtotal - discount) + deliveryCharge,
+          couponCode: apiRes.coupon_code ?? appliedCoupon?.code,
+        });
+        setConfirmedOrder(created);
+        return;
+      }
+
+      // Local fallback for non-numeric demo products or offline mode
+      const created = placeOrder({
+        customerName: fullName.trim(),
+        customerEmail: user?.email || "guest@aurafragrance.com",
+        customerPhone: phone.trim(),
+        address: fullAddress.trim(),
+        shippingAddress,
+        area,
+        paymentMethod,
+        items: selectedItems,
+        subtotal,
+        discount,
+        deliveryCharge,
+        total: grandTotal,
+        couponCode: appliedCoupon?.code,
+      });
+      setConfirmedOrder(created);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else {
+        setError(
+          "Could not place order. Please check your connection and try again."
+        );
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -101,8 +188,10 @@ export default function CheckoutPage() {
                 Thank you for your order, {confirmedOrder.customerName}!
               </h1>
               <p className="text-sm text-[#6E5659]">
-                Order ID: <strong className="text-[#2A181B]">{confirmedOrder.id}</strong>{" "}
-                · Payment: <strong>{confirmedOrder.paymentMethod}</strong> · Total:{" "}
+                Order ID:{" "}
+                <strong className="text-[#2A181B]">{confirmedOrder.id}</strong>{" "}
+                · Payment: <strong>{confirmedOrder.paymentMethod}</strong> ·
+                Total:{" "}
                 <strong className="text-[#4A0E17]">
                   {formatBDT(confirmedOrder.total)}
                 </strong>
@@ -199,25 +288,27 @@ export default function CheckoutPage() {
                         Delivery Zone
                       </label>
                       <div className="grid grid-cols-2 gap-3">
-                        {(["Inside Dhaka", "Outside Dhaka"] as const).map((zone) => (
-                          <button
-                            key={zone}
-                            type="button"
-                            onClick={() => setArea(zone)}
-                            className={`rounded-xl border px-4 py-3 text-left text-xs transition cursor-pointer ${
-                              area === zone
-                                ? "border-[#4A0E17] bg-[#F8F1EC] text-[#4A0E17] font-semibold"
-                                : "border-[#E6D5CC] text-[#6E5659]"
-                            }`}
-                          >
-                            <p>{zone}</p>
-                            <p className="text-[11px] mt-0.5">
-                              {zone === "Inside Dhaka"
-                                ? `${formatBDT(settings.dhakaDelivery)} · 24-48 hrs`
-                                : `${formatBDT(settings.outsideDhakaDelivery)} · 2-5 days`}
-                            </p>
-                          </button>
-                        ))}
+                        {(["Inside Dhaka", "Outside Dhaka"] as const).map(
+                          (zone) => (
+                            <button
+                              key={zone}
+                              type="button"
+                              onClick={() => setArea(zone)}
+                              className={`rounded-xl border px-4 py-3 text-left text-xs transition cursor-pointer ${
+                                area === zone
+                                  ? "border-[#4A0E17] bg-[#F8F1EC] text-[#4A0E17] font-semibold"
+                                  : "border-[#E6D5CC] text-[#6E5659]"
+                              }`}
+                            >
+                              <p>{zone}</p>
+                              <p className="text-[11px] mt-0.5">
+                                {zone === "Inside Dhaka"
+                                  ? `${formatBDT(settings.dhakaDelivery)} · 24-48 hrs`
+                                  : `${formatBDT(settings.outsideDhakaDelivery)} · 2-5 days`}
+                              </p>
+                            </button>
+                          )
+                        )}
                       </div>
                     </div>
 
@@ -248,7 +339,10 @@ export default function CheckoutPage() {
                           { id: "bKash", label: "bKash (via SSLCOMMERZ)" },
                           { id: "Nagad", label: "Nagad (via SSLCOMMERZ)" },
                           { id: "Rocket", label: "Rocket (via SSLCOMMERZ)" },
-                          { id: "SSLCOMMERZ Card", label: "Visa / Mastercard / Amex" },
+                          {
+                            id: "SSLCOMMERZ Card",
+                            label: "Visa / Mastercard / Amex",
+                          },
                         ] as const
                       ).map((pm) => (
                         <button
@@ -283,10 +377,15 @@ export default function CheckoutPage() {
 
                 {/* Right Order Summary */}
                 <aside className="lg:col-span-5 rounded-2xl border border-[#E6D5CC] bg-[#F8F1EC] p-6 space-y-4">
-                  <h2 className="font-serif text-xl text-[#4A0E17]">Order Summary</h2>
+                  <h2 className="font-serif text-xl text-[#4A0E17]">
+                    Order Summary
+                  </h2>
                   <div className="divide-y divide-[#E6D5CC]">
                     {selectedItems.map((item) => (
-                      <div key={item.key} className="py-3 flex items-center gap-3">
+                      <div
+                        key={item.key}
+                        className="py-3 flex items-center gap-3"
+                      >
                         <img
                           src={item.image}
                           alt={item.name}
@@ -319,7 +418,9 @@ export default function CheckoutPage() {
                     <div className="flex justify-between text-[#6E5659]">
                       <span>Delivery ({area})</span>
                       <span>
-                        {deliveryCharge === 0 ? "FREE" : formatBDT(deliveryCharge)}
+                        {deliveryCharge === 0
+                          ? "FREE"
+                          : formatBDT(deliveryCharge)}
                       </span>
                     </div>
                     <div className="flex justify-between text-lg font-bold text-[#4A0E17] pt-3 border-t border-[#E6D5CC]">
@@ -330,9 +431,12 @@ export default function CheckoutPage() {
 
                   <button
                     type="submit"
-                    className="w-full rounded-full bg-[#4A0E17] text-[#FDFBF9] py-3.5 text-xs uppercase tracking-[0.2em] font-semibold hover:bg-[#6B1D2B] transition cursor-pointer"
+                    disabled={isSubmitting}
+                    className="w-full rounded-full bg-[#4A0E17] text-[#FDFBF9] py-3.5 text-xs uppercase tracking-[0.2em] font-semibold hover:bg-[#6B1D2B] transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                   >
-                    Place Order · {formatBDT(grandTotal)}
+                    {isSubmitting
+                      ? "Placing Order..."
+                      : `Place Order · ${formatBDT(grandTotal)}`}
                   </button>
                 </aside>
               </form>
