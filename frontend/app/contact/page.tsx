@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useStore } from "@/context/StoreContext";
+import { ApiError, submitContactAPI } from "@/lib/api";
 
 export default function ContactPage() {
   const { settings } = useStore();
@@ -13,45 +14,91 @@ export default function ContactPage() {
   const [captchaInput, setCaptchaInput] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const whatsappDigits = settings.storePhone.replace(/[^0-9]/g, "");
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setError("");
+
     if (captchaInput.trim() !== "8") {
       setError("Please solve the spam check correctly (5 + 3 = 8).");
       return;
     }
 
-    const inquiry = {
-      id: `INQ-${Date.now()}`,
-      name: name.trim(),
-      email: email.trim(),
-      phone: phone.trim(),
-      subject: subject.trim(),
-      message: message.trim(),
-      date: new Date().toISOString().split("T")[0],
-      resolved: false,
-    };
+    const cleanName = name.trim();
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanPhone = phone.trim();
+    const cleanSubject = subject.trim() || "General Inquiry";
+    const cleanMessage = message.trim();
 
+    if (!cleanName || !cleanEmail || !cleanMessage) {
+      setError("Please fill in your name, email, and message.");
+      return;
+    }
+
+    // backend/main.py-এর ContactCreate স্কিমায় phone ফিল্ড না থাকায়
+    // মেসেজের সাথে ফোন নম্বর যুক্ত করে পাঠানো হচ্ছে।
+    const backendMessage = cleanPhone
+      ? `${cleanMessage}\n\nPhone: ${cleanPhone}`
+      : cleanMessage;
+
+    setIsSubmitting(true);
     try {
-      const existing = JSON.parse(
-        localStorage.getItem("afw_admin_inquiries") || "[]"
-      );
-      localStorage.setItem(
-        "afw_admin_inquiries",
-        JSON.stringify([inquiry, ...existing])
-      );
-    } catch {}
+      await submitContactAPI({
+        name: cleanName,
+        email: cleanEmail,
+        subject: cleanSubject,
+        message: backendMessage,
+      });
 
-    setName("");
-    setEmail("");
-    setPhone("");
-    setSubject("");
-    setMessage("");
-    setCaptchaInput("");
-    setSubmitted(true);
+      setName("");
+      setEmail("");
+      setPhone("");
+      setSubject("");
+      setMessage("");
+      setCaptchaInput("");
+      setSubmitted(true);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+        return;
+      }
+
+      // ব্যাকএন্ড অফলাইন থাকলে লোকাল Admin Inbox-এ সেভ করার ফলব্যাক
+      const inquiry = {
+        id: `INQ-${Date.now()}`,
+        name: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone,
+        subject: cleanSubject,
+        message: cleanMessage,
+        date: new Date().toISOString().split("T")[0],
+        resolved: false,
+      };
+
+      try {
+        const existing = JSON.parse(
+          localStorage.getItem("afw_admin_inquiries") || "[]"
+        );
+        localStorage.setItem(
+          "afw_admin_inquiries",
+          JSON.stringify([inquiry, ...existing])
+        );
+      } catch {}
+
+      setName("");
+      setEmail("");
+      setPhone("");
+      setSubject("");
+      setMessage("");
+      setCaptchaInput("");
+      setSubmitted(true);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -62,11 +109,13 @@ export default function ContactPage() {
             <p className="text-xs uppercase tracking-[0.26em] text-[#6E5659]">
               Get in Touch
             </p>
-            <h1 className="font-serif text-4xl text-[#4A0E17] mt-1">Contact Us</h1>
+            <h1 className="font-serif text-4xl text-[#4A0E17] mt-1">
+              Contact Us
+            </h1>
             <p className="text-sm text-[#6E5659] mt-3 leading-relaxed">
-              We believe that a quality product can win people&apos;s hearts. Reach out
-              for fragrance recommendations, gift orders, or delivery support anywhere
-              in Bangladesh.
+              We believe that a quality product can win people&apos;s hearts.
+              Reach out for fragrance recommendations, gift orders, or delivery
+              support anywhere in Bangladesh.
             </p>
           </div>
 
@@ -108,7 +157,9 @@ export default function ContactPage() {
               <p className="text-[10px] uppercase tracking-[0.2em] text-[#D4AF8F]">
                 Availability
               </p>
-              <p className="mt-1">Always Open (24/7 Online &amp; WhatsApp Support)</p>
+              <p className="mt-1">
+                Always Open (24/7 Online &amp; WhatsApp Support)
+              </p>
             </div>
           </div>
         </div>
@@ -119,10 +170,12 @@ export default function ContactPage() {
               <div className="h-12 w-12 rounded-full bg-[#4A0E17] text-[#FDFBF9] mx-auto flex items-center justify-center text-xl">
                 ✓
               </div>
-              <h2 className="font-serif text-2xl text-[#4A0E17]">Message Received</h2>
+              <h2 className="font-serif text-2xl text-[#4A0E17]">
+                Message Received
+              </h2>
               <p className="text-sm text-[#6E5659]">
-                Your inquiry has been delivered to our Admin Inbox. We will reply via
-                email or WhatsApp shortly.
+                Your inquiry has been delivered to our Admin Inbox. We will
+                reply via email or WhatsApp shortly.
               </p>
               <button
                 type="button"
@@ -134,7 +187,9 @@ export default function ContactPage() {
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
-              <h2 className="font-serif text-2xl text-[#4A0E17]">Send an Inquiry</h2>
+              <h2 className="font-serif text-2xl text-[#4A0E17]">
+                Send an Inquiry
+              </h2>
               {error && (
                 <div className="rounded-lg bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-red-700">
                   {error}
@@ -202,9 +257,10 @@ export default function ContactPage() {
 
                 <button
                   type="submit"
-                  className="rounded-full bg-[#4A0E17] text-[#FDFBF9] px-7 py-2.5 text-xs uppercase tracking-widest font-semibold hover:bg-[#6B1D2B] transition cursor-pointer"
+                  disabled={isSubmitting}
+                  className="rounded-full bg-[#4A0E17] text-[#FDFBF9] px-7 py-2.5 text-xs uppercase tracking-widest font-semibold hover:bg-[#6B1D2B] transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                 >
-                  Send Message
+                  {isSubmitting ? "Sending..." : "Send Message"}
                 </button>
               </div>
             </form>

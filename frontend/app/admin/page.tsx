@@ -2,10 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
-import { Coupon, OrderRecord, StoreSettings, useStore } from "@/context/StoreContext";
 import {
-  ADMIN_DEMO_EMAIL,
-  ADMIN_DEMO_PASS,
+  Coupon,
+  OrderRecord,
+  StoreSettings,
+  useStore,
+} from "@/context/StoreContext";
+import {
+  ApiError,
   User,
   addAdminProduct,
   createCouponAPI,
@@ -60,6 +64,47 @@ interface InquiryItem {
   resolved: boolean;
 }
 
+const BACKEND_ORDER_STATUSES = [
+  "Pending",
+  "Confirmed",
+  "Shipped",
+  "Delivered",
+  "Cancelled",
+] as const;
+
+const ALL_LOCAL_ORDER_STATUSES = [
+  "Pending",
+  "Confirmed",
+  "Packed",
+  "Shipped",
+  "Delivered",
+  "Cancelled",
+  "Returned",
+] as const;
+
+function asString(value: unknown, fallback = ""): string {
+  return typeof value === "string" ? value : fallback;
+}
+
+function asNumber(value: unknown, fallback = 0): number {
+  if (value === null || value === undefined || value === "") return fallback;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : fallback;
+}
+
+function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function isNumericId(value: string | number): boolean {
+  return /^\d+$/.test(String(value));
+}
+
 export default function AdminDashboardPage() {
   const { user, refreshUser, logout } = useAuth();
   const {
@@ -78,6 +123,7 @@ export default function AdminDashboardPage() {
   const [slides, setSlides] = useState<HeroSlide[]>([]);
   const [inquiries, setInquiries] = useState<InquiryItem[]>([]);
   const [toast, setToast] = useState<string | null>(null);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
   // Admin Login Form (if visiting /admin directly while signed out)
   const [adminEmail, setAdminEmail] = useState("");
@@ -89,7 +135,9 @@ export default function AdminDashboardPage() {
   const [pBrand, setPBrand] = useState("Lattafa");
   const [pCategory, setPCategory] = useState("Men");
   const [pGender, setPGender] = useState<"Men" | "Women" | "Unisex">("Unisex");
-  const [pAlcohol, setPAlcohol] = useState<"Alcohol-Based" | "Non-Alcoholic">("Alcohol-Based");
+  const [pAlcohol, setPAlcohol] = useState<"Alcohol-Based" | "Non-Alcoholic">(
+    "Alcohol-Based"
+  );
   const [pSize, setPSize] = useState("100ml Full Box");
   const [pPrice, setPPrice] = useState("");
   const [pStock, setPStock] = useState("20");
@@ -125,59 +173,89 @@ export default function AdminDashboardPage() {
 
   useEffect(() => {
     if (!isAdmin) return;
+    setSyncNotice(null);
     setProducts(getAllProducts(true));
     setSlides(getHeroSlides());
 
-    // Fetch customers from API (with local fallback inside api.ts)
-    fetchAdminCustomers().then(setCustomers).catch(() => {});
+    const reportSyncError = (label: string, err: unknown) => {
+      if (err instanceof ApiError) {
+        setSyncNotice(`${label}: ${err.message} (HTTP ${err.status})`);
+      }
+    };
 
-    // Fetch orders from API and normalize fields if needed
+    // Fetch customers from API (with opt-in local fallback inside api.ts)
+    fetchAdminCustomers()
+      .then(setCustomers)
+      .catch((err) => reportSyncError("Customers", err));
+
+    // Fetch orders from API (FastAPI returns a plain array)
     fetchAdminOrders()
       .then((data) => {
-        const rawList = Array.isArray(data)
-          ? data
-          : Array.isArray(data?.orders)
-          ? data.orders
-          : [];
+        const rawList = Array.isArray(data) ? data : [];
         if (rawList.length > 0) {
-          const normalized: OrderRecord[] = rawList.map((o: any) => ({
-            id: String(o.order_id ?? o.id),
-            customerName: o.customer_name ?? o.customerName ?? "Customer",
-            customerPhone: o.customer_phone ?? o.customerPhone ?? "N/A",
-            area: o.shipping_address ?? o.area ?? "Bangladesh",
-            paymentMethod: o.payment_method ?? o.paymentMethod ?? "COD",
-            status: (o.status ?? "Pending") as OrderRecord["status"],
-            total: Number(o.total_amount ?? o.total ?? 0),
-            createdAt: o.created_at ?? o.createdAt ?? new Date().toISOString(),
-            items: Array.isArray(o.items) ? o.items : [],
-          }));
+         const normalized: OrderRecord[] = rawList.map((o): OrderRecord => {
+          const shippingAddress = o.shipping_address || "Bangladesh";
+          const addr = shippingAddress.toLowerCase();
+          const total = Number(o.total_amount ?? 0);
+          const discount = Number(o.discount_amount ?? 0);
+          return {
+            id: String(o.order_id),
+            customerName: o.customer_name || "Customer",
+            customerEmail: "N/A",
+            customerPhone: "N/A",
+            address: shippingAddress,
+            area:
+              addr.includes("dhaka") && !addr.includes("outside dhaka")
+                ? "Inside Dhaka"
+                : "Outside Dhaka",
+            paymentMethod: "COD",
+            status: (o.status || "Pending") as OrderRecord["status"],
+            subtotal: total + discount,
+            discount,
+            deliveryCharge: 0,
+            total,
+            createdAt: o.created_at || new Date().toISOString(),
+            items: [],
+          };
+        });
           setApiOrders(normalized);
         }
       })
-      .catch(() => {});
+      .catch((err) => reportSyncError("Orders", err));
 
-    // Load local inquiries + merge API inquiries
+    // Load local inquiries + merge API inquiries (preserve local resolved flag)
     let localInq: InquiryItem[] = [];
     try {
-      localInq = JSON.parse(localStorage.getItem("afw_admin_inquiries") || "[]");
-    } catch {}
+      const parsed: unknown = JSON.parse(
+        localStorage.getItem("afw_admin_inquiries") || "[]"
+      );
+      if (Array.isArray(parsed)) {
+        localInq = parsed as InquiryItem[];
+      }
+    } catch {
+      localInq = [];
+    }
     setInquiries(localInq);
+    const localMap = new Map(localInq.map((x) => [String(x.id), x]));
 
     fetchAdminInquiries()
       .then((data) => {
         if (Array.isArray(data) && data.length > 0) {
-          const apiInq: InquiryItem[] = data.map((item: any) => ({
-            id: item.id,
-            name: item.name,
-            email: item.email,
-            phone: item.phone || "",
-            subject: item.subject || "General Inquiry",
-            message: item.message,
-            date: item.created_at
-              ? String(item.created_at).split("T")[0]
-              : new Date().toISOString().split("T")[0],
-            resolved: Boolean(item.resolved),
-          }));
+          const apiInq: InquiryItem[] = data.map((item) => {
+            const localMatch = localMap.get(String(item.id));
+            return {
+              id: item.id,
+              name: item.name,
+              email: item.email,
+              phone: localMatch?.phone || "",
+              subject: item.subject || "General Inquiry",
+              message: item.message,
+              date: item.created_at
+                ? String(item.created_at).split("T")[0]
+                : new Date().toISOString().split("T")[0],
+              resolved: Boolean(localMatch?.resolved),
+            };
+          });
           const existingIds = new Set(apiInq.map((x) => String(x.id)));
           setInquiries([
             ...apiInq,
@@ -185,37 +263,47 @@ export default function AdminDashboardPage() {
           ]);
         }
       })
-      .catch(() => {});
+      .catch((err) => reportSyncError("Inquiries", err));
 
-    // Fetch coupons from SQLite backend
+    // Pending backend endpoint: GET /coupons (returns [] on 404 inside api.ts)
     fetchCouponsAPI()
       .then((data) => {
         if (Array.isArray(data) && data.length > 0) {
-          const mapped: Coupon[] = data.map((c: any) => ({
-            code: String(c.code).toUpperCase(),
-            discountPercent: Number(c.discount_percent ?? c.discountPercent ?? 0),
-            minOrder: Number(c.min_order ?? c.minOrder ?? 0),
-            active: c.active !== false,
-            expiry: c.expiry ?? "2026-12-31",
-          }));
-          saveCoupons(mapped);
+          const mapped: Coupon[] = data
+            .map((c) => ({
+              code: asString(c.code).trim().toUpperCase(),
+              discountPercent: asNumber(
+                c.discount_percent ?? c.discountPercent,
+                0
+              ),
+              minOrder: asNumber(c.min_order ?? c.minOrder, 0),
+              active: c.active !== false,
+              expiry: asString(c.expiry, "2026-12-31"),
+            }))
+            .filter((c) => Boolean(c.code));
+          if (mapped.length > 0) {
+            saveCoupons(mapped);
+          }
         }
       })
       .catch(() => {});
 
-    // Fetch hero slides from SQLite backend
+    // Pending backend endpoint: GET /hero-slides (returns [] on 404 inside api.ts)
     fetchHeroSlidesAPI()
       .then((data) => {
         if (Array.isArray(data) && data.length > 0) {
-          const mapped: HeroSlide[] = data.map((s: any) => ({
-            id: String(s.id),
-            eyebrow: s.eyebrow ?? "FEATURED",
-            title: s.title ?? "",
-            subtitle: s.subtitle ?? "",
-            ctaLabel: s.cta_label ?? s.ctaLabel ?? "SHOP NOW",
-            productId: s.product_id ?? s.productId ?? "",
-            image: s.image ?? "",
-            priceNote: s.price_note ?? s.priceNote ?? "Available Nationwide in BD",
+          const mapped: HeroSlide[] = data.map((s) => ({
+            id: String(s.id ?? ""),
+            eyebrow: asString(s.eyebrow, "FEATURED"),
+            title: asString(s.title),
+            subtitle: asString(s.subtitle),
+            ctaLabel: asString(s.cta_label ?? s.ctaLabel, "SHOP NOW"),
+            productId: asString(s.product_id ?? s.productId),
+            image: asString(s.image),
+            priceNote: asString(
+              s.price_note ?? s.priceNote,
+              "Available Nationwide in BD"
+            ),
           }));
           setSlides(mapped);
           saveHeroSlides(mapped);
@@ -223,20 +311,27 @@ export default function AdminDashboardPage() {
       })
       .catch(() => {});
 
-    // Fetch store settings from SQLite backend
+    // Pending backend endpoint: GET /store-settings (returns null on 404 inside api.ts)
     fetchStoreSettingsAPI()
       .then((data) => {
         if (data && typeof data === "object") {
           const mapped: StoreSettings = {
             ...latestSettingsRef.current,
-            storePhone: data.store_phone ?? latestSettingsRef.current.storePhone,
-            storeEmail: data.store_email ?? latestSettingsRef.current.storeEmail,
-            dhakaDelivery: Number(
-              data.dhaka_delivery ?? latestSettingsRef.current.dhakaDelivery
+            storePhone:
+              typeof data.store_phone === "string" && data.store_phone.trim()
+                ? data.store_phone
+                : latestSettingsRef.current.storePhone,
+            storeEmail:
+              typeof data.store_email === "string" && data.store_email.trim()
+                ? data.store_email
+                : latestSettingsRef.current.storeEmail,
+            dhakaDelivery: asNumber(
+              data.dhaka_delivery,
+              latestSettingsRef.current.dhakaDelivery
             ),
-            outsideDhakaDelivery: Number(
-              data.outside_dhaka_delivery ??
-                latestSettingsRef.current.outsideDhakaDelivery
+            outsideDhakaDelivery: asNumber(
+              data.outside_dhaka_delivery,
+              latestSettingsRef.current.outsideDhakaDelivery
             ),
           };
           setSettingsDraft(mapped);
@@ -248,21 +343,27 @@ export default function AdminDashboardPage() {
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 2600);
+    setTimeout(() => setToast(null), 3200);
   };
 
   const handleAdminSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginErr("");
     try {
-      const res = await loginUser({ email: adminEmail, password: adminPassword });
+      const res = await loginUser({
+        email: adminEmail,
+        password: adminPassword,
+      });
       if (res.user.role !== "admin") {
+        await logout();
         setLoginErr("This account does not have Administrator privileges.");
         return;
       }
       await refreshUser();
     } catch (err) {
-      setLoginErr(err instanceof Error ? err.message : "Invalid admin credentials.");
+      setLoginErr(
+        err instanceof Error ? err.message : "Invalid admin credentials."
+      );
     }
   };
 
@@ -281,7 +382,9 @@ export default function AdminDashboardPage() {
   const todayOrders = displayOrders.filter((o) =>
     (o.createdAt || "").startsWith(todayStr)
   ).length;
-  const pendingOrders = displayOrders.filter((o) => o.status === "Pending").length;
+  const pendingOrders = displayOrders.filter(
+    (o) => o.status === "Pending"
+  ).length;
   const lowStockProducts = products.filter((p) => p.stock < 10);
 
   const filteredOrders = useMemo(() => {
@@ -299,12 +402,21 @@ export default function AdminDashboardPage() {
     });
   }, [displayOrders, orderFilter, orderSearch]);
 
-  // Product CRUD (Connected to Backend API + Local fallback)
+  // Product CRUD (Connected to Backend API + network-only local fallback)
   const handleAddProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pName.trim() || !pPrice) return;
-    const priceNum = Number(pPrice) || 1000;
-    const stockNum = Number(pStock) || 10;
+    const priceNum = Number(pPrice);
+    const stockNum = Number(pStock);
+    if (!Number.isFinite(priceNum) || priceNum <= 0) {
+      showToast("Price must be a positive number.");
+      return;
+    }
+    if (!Number.isFinite(stockNum) || stockNum < 0) {
+      showToast("Stock must be 0 or higher.");
+      return;
+    }
+
     const parsedSizeMl = parseInt(pSize, 10) || 100;
     const slug = `${pBrand}-${pName}`
       .toLowerCase()
@@ -328,14 +440,17 @@ export default function AdminDashboardPage() {
         image_url:
           pImage.trim() ||
           "https://img.magnific.com/premium-photo/photo-luxury-golden-color-perfume-bottle-with-candle-light-blur-background_987842-79.jpg?semt=ais_hybrid&w=740&q=80",
-        stock: stockNum,
+        stock: Math.floor(stockNum),
       });
       if (apiRes?.id) {
         createdId = String(apiRes.id);
         syncedWithBackend = true;
       }
-    } catch {
-      // Offline fallback continues smoothly
+    } catch (err) {
+      if (err instanceof ApiError) {
+        showToast(`Failed (${err.status}): ${err.message}`);
+        return;
+      }
     }
 
     const newProd: Product = {
@@ -354,7 +469,7 @@ export default function AdminDashboardPage() {
       projection: "Moderate to Strong",
       season: "All Season",
       sku: `AFW-${Date.now().toString().slice(-5)}`,
-      stock: stockNum,
+      stock: Math.floor(stockNum),
       rating: 5.0,
       reviewCount: 0,
       badge: "New",
@@ -363,7 +478,8 @@ export default function AdminDashboardPage() {
         pImage.trim() ||
         "https://img.magnific.com/premium-photo/photo-luxury-golden-color-perfume-bottle-with-candle-light-blur-background_987842-79.jpg?semt=ais_hybrid&w=740&q=80",
       shortDescription:
-        pDesc.trim() || `Authentic ${pName.trim()} curated by Aura Fragrance World.`,
+        pDesc.trim() ||
+        `Authentic ${pName.trim()} curated by Aura Fragrance World.`,
       description:
         pDesc.trim() ||
         `${pName.trim()} by ${pBrand}. 100% authentic fragrance available across Bangladesh.`,
@@ -373,8 +489,20 @@ export default function AdminDashboardPage() {
         middle: ["Amber", "Rose"],
         base: ["Oud", "Musk", "Vanilla"],
       },
-      sizes: [{ size: pSize.trim() || "100ml", price: priceNum, stock: stockNum }],
-      variants: [{ size: pSize.trim() || "100ml", price: priceNum, stock: stockNum }],
+      sizes: [
+        {
+          size: pSize.trim() || "100ml",
+          price: priceNum,
+          stock: Math.floor(stockNum),
+        },
+      ],
+      variants: [
+        {
+          size: pSize.trim() || "100ml",
+          price: priceNum,
+          stock: Math.floor(stockNum),
+        },
+      ],
       reviews: [],
     };
 
@@ -398,14 +526,19 @@ export default function AdminDashboardPage() {
     );
     setProducts(next);
     saveCatalogProducts(next);
-    showToast("Product visibility updated.");
+    showToast("Product visibility updated locally.");
   };
 
   const handleDeleteProduct = async (id: string) => {
-    if (/^\d+$/.test(id)) {
+    if (isNumericId(id)) {
       try {
         await deleteAdminProduct(id);
-      } catch {}
+      } catch (err) {
+        if (err instanceof ApiError) {
+          showToast(`Cannot delete (${err.status}): ${err.message}`);
+          return;
+        }
+      }
     }
     const next = products.filter((p) => p.id !== id);
     setProducts(next);
@@ -418,10 +551,15 @@ export default function AdminDashboardPage() {
     if (!target) return;
     const updatedStock = Math.max(0, target.stock + delta);
 
-    if (/^\d+$/.test(id)) {
+    if (isNumericId(id)) {
       try {
         await updateAdminProduct(id, { stock: updatedStock });
-      } catch {}
+      } catch (err) {
+        if (err instanceof ApiError) {
+          showToast(`Stock update failed (${err.status}): ${err.message}`);
+          return;
+        }
+      }
     }
 
     const next = products.map((p) => {
@@ -430,34 +568,49 @@ export default function AdminDashboardPage() {
         ...s,
         stock: Math.max(0, s.stock + delta),
       }));
-      return { ...p, stock: updatedStock, sizes: updatedSizes, variants: updatedSizes };
+      return {
+        ...p,
+        stock: updatedStock,
+        sizes: updatedSizes,
+        variants: updatedSizes,
+      };
     });
     setProducts(next);
     saveCatalogProducts(next);
   };
 
-  // Order Status Update (Connected to Backend API + Local fallback)
+  // Order Status Update (Connected to Backend API + network-only fallback)
   const handleOrderStatusChange = async (
     orderId: string,
     newStatus: OrderRecord["status"]
   ) => {
-    if (/^\d+$/.test(orderId)) {
+    if (isNumericId(orderId)) {
       try {
-        await updateAdminOrderStatusAPI(orderId, newStatus);
+        const res = await updateAdminOrderStatusAPI(orderId, newStatus);
+        const confirmedStatus = (res.status || newStatus) as OrderRecord["status"];
         setApiOrders((prev) =>
-          prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o))
+          prev.map((o) =>
+            o.id === orderId ? { ...o, status: confirmedStatus } : o
+          )
         );
-        showToast(`Order #${orderId} updated to ${newStatus} (Database synced).`);
+        showToast(
+          `Order #${orderId} updated to ${confirmedStatus} (Database synced).`
+        );
         return;
-      } catch {}
+      } catch (err) {
+        if (err instanceof ApiError) {
+          showToast(`Status update failed (${err.status}): ${err.message}`);
+          return;
+        }
+      }
     }
     updateOrderStatus(orderId, newStatus);
-    showToast(`Order ${orderId} updated to ${newStatus}.`);
+    showToast(`Order ${orderId} updated to ${newStatus} (local).`);
   };
 
-  // Customer Block/Unblock (Connected to Backend API + Local fallback)
+  // Customer Block/Unblock (Connected to Backend API + network-only fallback)
   const handleToggleCustomerBlock = async (customer: User) => {
-    if (typeof customer.id === "number" || /^\d+$/.test(String(customer.id))) {
+    if (typeof customer.id === "number" || isNumericId(customer.id)) {
       try {
         const res = await toggleCustomerBlockAPI(customer.id);
         setCustomers((prev) =>
@@ -467,15 +620,22 @@ export default function AdminDashboardPage() {
               : c
           )
         );
-        showToast(`Updated account status for ${customer.email} (Database synced).`);
+        showToast(
+          `Updated account status for ${customer.email} (Database synced).`
+        );
         return;
-      } catch {}
+      } catch (err) {
+        if (err instanceof ApiError) {
+          showToast(`Block update failed (${err.status}): ${err.message}`);
+          return;
+        }
+      }
     }
     setCustomers(toggleCustomerBlockStatus(customer.email));
-    showToast(`Updated account status for ${customer.email}`);
+    showToast(`Updated account status for ${customer.email} (local).`);
   };
 
-  // Coupon CRUD (Connected to Backend API + Local fallback)
+  // Coupon CRUD (Pending backend endpoints -> 404 falls back locally)
   const handleAddCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!cCode.trim()) return;
@@ -493,7 +653,12 @@ export default function AdminDashboardPage() {
         expiry: "2026-12-31",
       });
       synced = true;
-    } catch {}
+    } catch (err) {
+      if (err instanceof ApiError && err.status !== 404) {
+        showToast(`Coupon error (${err.status}): ${err.message}`);
+        return;
+      }
+    }
 
     const item: Coupon = {
       code: normalizedCode,
@@ -508,7 +673,7 @@ export default function AdminDashboardPage() {
     showToast(
       synced
         ? `Coupon ${item.code} saved to database!`
-        : `Coupon ${item.code} created locally (backend offline).`
+        : `Coupon ${item.code} saved locally (backend endpoint pending).`
     );
   };
 
@@ -517,22 +682,28 @@ export default function AdminDashboardPage() {
     try {
       await deleteCouponAPI(code);
       synced = true;
-    } catch {}
+    } catch (err) {
+      if (err instanceof ApiError && err.status !== 404) {
+        showToast(`Delete failed (${err.status}): ${err.message}`);
+        return;
+      }
+    }
     saveCoupons(coupons.filter((x) => x.code !== code));
     showToast(
       synced
         ? `Coupon ${code} deleted from database.`
-        : `Coupon ${code} removed locally.`
+        : `Coupon ${code} removed locally (backend endpoint pending).`
     );
   };
 
-  // Banner CRUD (Connected to Backend API + Local fallback)
+  // Banner CRUD (Pending backend endpoints -> 404 falls back locally)
   const handleAddSlide = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!bTitle.trim()) return;
     const eyebrow = bEyebrow.trim() || "FEATURED";
     const title = bTitle.trim();
-    const subtitle = bSub.trim() || "Discover our newest authentic fragrance arrival.";
+    const subtitle =
+      bSub.trim() || "Discover our newest authentic fragrance arrival.";
     const image =
       bImg.trim() ||
       products.find((p) => p.id === bProdId)?.image ||
@@ -555,7 +726,12 @@ export default function AdminDashboardPage() {
         slideId = String(apiRes.id);
         synced = true;
       }
-    } catch {}
+    } catch (err) {
+      if (err instanceof ApiError && err.status !== 404) {
+        showToast(`Slide error (${err.status}): ${err.message}`);
+        return;
+      }
+    }
 
     const next: HeroSlide[] = [
       {
@@ -578,25 +754,34 @@ export default function AdminDashboardPage() {
     showToast(
       synced
         ? "Homepage slide saved to database!"
-        : "Homepage slideshow updated locally (backend offline)."
+        : "Homepage slide saved locally (backend endpoint pending)."
     );
   };
 
   const handleDeleteSlide = async (slideId: string) => {
     let synced = false;
-    if (/^\d+$/.test(slideId)) {
+    if (isNumericId(slideId)) {
       try {
         await deleteHeroSlideAPI(slideId);
         synced = true;
-      } catch {}
+      } catch (err) {
+        if (err instanceof ApiError && err.status !== 404) {
+          showToast(`Delete failed (${err.status}): ${err.message}`);
+          return;
+        }
+      }
     }
     const next = slides.filter((x) => x.id !== slideId);
     setSlides(next);
     saveHeroSlides(next);
-    showToast(synced ? "Slide deleted from database." : "Slide removed locally.");
+    showToast(
+      synced
+        ? "Slide deleted from database."
+        : "Slide removed locally (backend endpoint pending)."
+    );
   };
 
-  // Store Settings (Connected to Backend API + Local fallback)
+  // Store Settings (Pending backend endpoint -> 404 falls back locally)
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     let synced = false;
@@ -608,19 +793,33 @@ export default function AdminDashboardPage() {
         outside_dhaka_delivery: Number(settingsDraft.outsideDhakaDelivery) || 0,
       });
       synced = true;
-    } catch {}
+    } catch (err) {
+      if (err instanceof ApiError && err.status !== 404) {
+        showToast(`Settings error (${err.status}): ${err.message}`);
+        return;
+      }
+    }
     saveSettings(settingsDraft);
     showToast(
       synced
         ? "Store settings saved to database!"
-        : "Store settings saved locally (backend offline)."
+        : "Store settings saved locally (backend endpoint pending)."
     );
   };
 
-  // Export CSV Report
+  // Export CSV Report (RFC 4180 quote-escaped)
   const handleExportCSV = () => {
     const rows = [
-      ["Order ID", "Date", "Customer", "Phone", "Area", "Payment", "Status", "Total (BDT)"],
+      [
+        "Order ID",
+        "Date",
+        "Customer",
+        "Phone",
+        "Area",
+        "Payment",
+        "Status",
+        "Total (BDT)",
+      ],
       ...displayOrders.map((o) => [
         o.id,
         o.createdAt ? o.createdAt.split("T")[0] : "N/A",
@@ -632,7 +831,11 @@ export default function AdminDashboardPage() {
         String(o.total),
       ]),
     ];
-    const csv = rows.map((r) => r.map((v) => `"${v}"`).join(",")).join("\n");
+    const csv = rows
+      .map((r) =>
+        r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")
+      )
+      .join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -642,7 +845,7 @@ export default function AdminDashboardPage() {
     URL.revokeObjectURL(url);
   };
 
-  // Clean Print / Save PDF utility
+  // Clean Print / Save PDF utility (HTML-escaped)
   const handlePrintOrders = (list: OrderRecord[]) => {
     const win = window.open("", "_blank", "width=900,height=700");
     if (!win) {
@@ -654,14 +857,14 @@ export default function AdminDashboardPage() {
       .map(
         (o) => `
         <tr>
-          <td><strong>${o.id}</strong></td>
-          <td>${o.createdAt ? o.createdAt.split("T")[0] : "N/A"}</td>
-          <td>${o.customerName}</td>
-          <td>${o.customerPhone}</td>
-          <td>${o.area || "N/A"}</td>
-          <td>${o.paymentMethod}</td>
-          <td>${o.status}</td>
-          <td style="text-align:right;"><strong>৳${o.total}</strong></td>
+          <td><strong>${escapeHtml(o.id)}</strong></td>
+          <td>${escapeHtml(o.createdAt ? o.createdAt.split("T")[0] : "N/A")}</td>
+          <td>${escapeHtml(o.customerName)}</td>
+          <td>${escapeHtml(o.customerPhone)}</td>
+          <td>${escapeHtml(o.area || "N/A")}</td>
+          <td>${escapeHtml(o.paymentMethod)}</td>
+          <td>${escapeHtml(o.status)}</td>
+          <td style="text-align:right;"><strong>৳${escapeHtml(o.total)}</strong></td>
         </tr>
       `
       )
@@ -682,7 +885,7 @@ export default function AdminDashboardPage() {
         </head>
         <body>
           <h1>Aura Fragrance World</h1>
-          <p>Order History Report • Generated: ${new Date().toLocaleDateString()}</p>
+          <p>Order History Report • Generated: ${escapeHtml(new Date().toLocaleDateString())}</p>
           <table>
             <thead>
               <tr>
@@ -716,7 +919,9 @@ export default function AdminDashboardPage() {
           <p className="text-[10px] uppercase tracking-[0.28em] text-[#6E5659]">
             Restricted Access
           </p>
-          <h1 className="font-serif text-3xl text-[#4A0E17] mt-1">Admin Sign In</h1>
+          <h1 className="font-serif text-3xl text-[#4A0E17] mt-1">
+            Admin Sign In
+          </h1>
           <div className="w-10 h-0.5 bg-[#C99A96] my-4" />
           {loginErr && (
             <div className="mb-4 rounded-lg bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-red-700">
@@ -748,8 +953,9 @@ export default function AdminDashboardPage() {
             </button>
           </form>
           <p className="mt-4 text-[11px] text-[#6E5659]">
-            Demo Admin: <strong>{ADMIN_DEMO_EMAIL}</strong> /{" "}
-            <strong>{ADMIN_DEMO_PASS}</strong>
+            Use the admin credentials configured in backend{" "}
+            <code className="rounded bg-[#F8F1EC] px-1 py-0.5">.env</code> (
+            <code>ADMIN_EMAIL</code> / <code>ADMIN_PASSWORD</code>).
           </p>
         </div>
       </main>
@@ -783,11 +989,17 @@ export default function AdminDashboardPage() {
                 { id: "overview", label: "Overview" },
                 { id: "products", label: `Products (${products.length})` },
                 { id: "orders", label: `Orders (${displayOrders.length})` },
-                { id: "inventory", label: `Inventory (${lowStockProducts.length} low)` },
+                {
+                  id: "inventory",
+                  label: `Inventory (${lowStockProducts.length} low)`,
+                },
                 { id: "customers", label: `Customers (${customers.length})` },
                 { id: "coupons", label: `Coupons (${coupons.length})` },
                 { id: "banners", label: "Hero Slideshow" },
-                { id: "inbox", label: `Inbox (${inquiries.filter((i) => !i.resolved).length})` },
+                {
+                  id: "inbox",
+                  label: `Inbox (${inquiries.filter((i) => !i.resolved).length})`,
+                },
                 { id: "reports", label: "Reports & CSV" },
                 { id: "settings", label: "Store Settings" },
               ] as const
@@ -817,6 +1029,19 @@ export default function AdminDashboardPage() {
 
         {/* Main Admin Workspace */}
         <section className="lg:col-span-9 xl:col-span-10 space-y-6">
+          {syncNotice && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900 flex items-center justify-between gap-3">
+              <span>API Sync Warning: {syncNotice}</span>
+              <button
+                type="button"
+                onClick={() => setSyncNotice(null)}
+                className="underline font-semibold cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
           {/* OVERVIEW */}
           {tab === "overview" && (
             <>
@@ -825,7 +1050,10 @@ export default function AdminDashboardPage() {
                   { label: "Total Sales (BDT)", value: formatBDT(totalSales) },
                   { label: "Today's Orders", value: String(todayOrders) },
                   { label: "Pending Orders", value: String(pendingOrders) },
-                  { label: "Registered Customers", value: String(customers.length) },
+                  {
+                    label: "Registered Customers",
+                    value: String(customers.length),
+                  },
                 ].map((kpi) => (
                   <div
                     key={kpi.label}
@@ -849,32 +1077,35 @@ export default function AdminDashboardPage() {
                   </h2>
                   {displayOrders.length === 0 ? (
                     <p className="text-xs text-[#6E5659]">
-                      No orders placed yet. Orders from checkout will appear here live.
+                      No orders placed yet. Orders from checkout will appear here
+                      live.
                     </p>
                   ) : (
                     <div className="space-y-3 text-xs">
-                      {(["Pending", "Confirmed", "Packed", "Shipped", "Delivered", "Cancelled"] as const).map(
-                        (st) => {
-                          const cnt = displayOrders.filter((o) => o.status === st).length;
-                          const pct = Math.round((cnt / displayOrders.length) * 100);
-                          return (
-                            <div key={st}>
-                              <div className="flex justify-between mb-1">
-                                <span className="font-medium">{st}</span>
-                                <span>
-                                  {cnt} ({pct}%)
-                                </span>
-                              </div>
-                              <div className="h-2 rounded-full bg-[#F8F1EC] overflow-hidden">
-                                <div
-                                  className="h-full bg-[#4A0E17]"
-                                  style={{ width: `${pct}%` }}
-                                />
-                              </div>
+                      {BACKEND_ORDER_STATUSES.map((st) => {
+                        const cnt = displayOrders.filter(
+                          (o) => o.status === st
+                        ).length;
+                        const pct = Math.round(
+                          (cnt / displayOrders.length) * 100
+                        );
+                        return (
+                          <div key={st}>
+                            <div className="flex justify-between mb-1">
+                              <span className="font-medium">{st}</span>
+                              <span>
+                                {cnt} ({pct}%)
+                              </span>
                             </div>
-                          );
-                        }
-                      )}
+                            <div className="h-2 rounded-full bg-[#F8F1EC] overflow-hidden">
+                              <div
+                                className="h-full bg-[#4A0E17]"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -896,7 +1127,9 @@ export default function AdminDashboardPage() {
                           className="flex items-center justify-between rounded-lg bg-[#F8F1EC] px-3.5 py-2.5"
                         >
                           <span className="font-semibold">{p.name}</span>
-                          <span className="text-red-700 font-bold">{p.stock} left</span>
+                          <span className="text-red-700 font-bold">
+                            {p.stock} left
+                          </span>
                         </li>
                       ))}
                     </ul>
@@ -938,12 +1171,16 @@ export default function AdminDashboardPage() {
                   >
                     <option value="Men">Men</option>
                     <option value="Women">Women</option>
-                    <option value="Halal / Non-Alcoholic">Halal / Non-Alcoholic</option>
+                    <option value="Halal / Non-Alcoholic">
+                      Halal / Non-Alcoholic
+                    </option>
                   </select>
                   <select
                     value={pAlcohol}
                     onChange={(e) =>
-                      setPAlcohol(e.target.value as "Alcohol-Based" | "Non-Alcoholic")
+                      setPAlcohol(
+                        e.target.value as "Alcohol-Based" | "Non-Alcoholic"
+                      )
                     }
                     className="rounded-lg border border-[#E6D5CC] px-3 py-2"
                   >
@@ -953,6 +1190,7 @@ export default function AdminDashboardPage() {
                   <input
                     required
                     type="number"
+                    min="1"
                     value={pPrice}
                     onChange={(e) => setPPrice(e.target.value)}
                     placeholder="Price (BDT)"
@@ -966,6 +1204,7 @@ export default function AdminDashboardPage() {
                   />
                   <input
                     type="number"
+                    min="0"
                     value={pStock}
                     onChange={(e) => setPStock(e.target.value)}
                     placeholder="Stock Qty"
@@ -1027,14 +1266,18 @@ export default function AdminDashboardPage() {
                           />
                           <div>
                             <p className="font-semibold">{p.name}</p>
-                            <p className="text-[11px] text-[#6E5659]">{p.brand}</p>
+                            <p className="text-[11px] text-[#6E5659]">
+                              {p.brand}
+                            </p>
                           </div>
                         </td>
                         <td className="py-3 pr-4">
                           {p.category} · {p.alcoholType}
                         </td>
                         <td className="py-3 pr-4 font-semibold text-[#4A0E17]">
-                          {formatBDT(p.sizes[0]?.discountPrice ?? p.sizes[0]?.price ?? 0)}
+                          {formatBDT(
+                            p.sizes[0]?.discountPrice ?? p.sizes[0]?.price ?? 0
+                          )}
                         </td>
                         <td className="py-3 pr-4">{p.stock}</td>
                         <td className="py-3 pr-4">
@@ -1076,7 +1319,9 @@ export default function AdminDashboardPage() {
           {tab === "orders" && (
             <div className="rounded-2xl border border-[#E6D5CC] bg-white p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-serif text-2xl text-[#4A0E17]">Order Management</h2>
+                <h2 className="font-serif text-2xl text-[#4A0E17]">
+                  Order Management
+                </h2>
                 <div className="flex flex-wrap gap-2 text-xs">
                   <input
                     value={orderSearch}
@@ -1089,13 +1334,11 @@ export default function AdminDashboardPage() {
                     onChange={(e) => setOrderFilter(e.target.value)}
                     className="rounded-lg border border-[#E6D5CC] px-3 py-1.5"
                   >
-                    {["All", "Pending", "Confirmed", "Packed", "Shipped", "Delivered", "Cancelled", "Returned"].map(
-                      (st) => (
-                        <option key={st} value={st}>
-                          {st}
-                        </option>
-                      )
-                    )}
+                    {["All", ...ALL_LOCAL_ORDER_STATUSES].map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -1106,52 +1349,60 @@ export default function AdminDashboardPage() {
                 </p>
               ) : (
                 <div className="space-y-3">
-                  {filteredOrders.map((o) => (
-                    <div
-                      key={o.id}
-                      className="rounded-xl border border-[#E6D5CC] bg-[#FDFBF9] p-4 flex flex-wrap items-center justify-between gap-4 text-xs"
-                    >
-                      <div>
-                        <p className="font-bold text-sm text-[#4A0E17]">{o.id}</p>
-                        <p>
-                          {o.customerName} ({o.customerPhone}) · {o.area}
-                        </p>
-                        <p className="text-[#6E5659]">
-                          {o.items.length} item(s) · {o.paymentMethod} ·{" "}
-                          <strong className="text-[#2A181B]">
-                            {formatBDT(o.total)}
-                          </strong>
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <select
-                          value={o.status}
-                          onChange={(e) =>
-                            handleOrderStatusChange(
-                              o.id,
-                              e.target.value as OrderRecord["status"]
-                            )
-                          }
-                          className="rounded-lg border border-[#4A0E17] bg-white px-3 py-1.5 font-semibold text-[#4A0E17]"
-                        >
-                          {["Pending", "Confirmed", "Packed", "Shipped", "Delivered", "Cancelled", "Returned"].map(
-                            (st) => (
+                  {filteredOrders.map((o) => {
+                    const statusOptions = isNumericId(o.id)
+                      ? BACKEND_ORDER_STATUSES
+                      : ALL_LOCAL_ORDER_STATUSES;
+                    return (
+                      <div
+                        key={o.id}
+                        className="rounded-xl border border-[#E6D5CC] bg-[#FDFBF9] p-4 flex flex-wrap items-center justify-between gap-4 text-xs"
+                      >
+                        <div>
+                          <p className="font-bold text-sm text-[#4A0E17]">
+                            {o.id}
+                          </p>
+                          <p>
+                            {o.customerName} ({o.customerPhone}) · {o.area}
+                          </p>
+                          <p className="text-[#6E5659]">
+                            {o.items.length > 0
+                              ? `${o.items.length} item(s)`
+                              : "Summary view"}{" "}
+                            · {o.paymentMethod} ·{" "}
+                            <strong className="text-[#2A181B]">
+                              {formatBDT(o.total)}
+                            </strong>
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <select
+                            value={o.status}
+                            onChange={(e) =>
+                              handleOrderStatusChange(
+                                o.id,
+                                e.target.value as OrderRecord["status"]
+                              )
+                            }
+                            className="rounded-lg border border-[#4A0E17] bg-white px-3 py-1.5 font-semibold text-[#4A0E17]"
+                          >
+                            {statusOptions.map((st) => (
                               <option key={st} value={st}>
                                 {st}
                               </option>
-                            )
-                          )}
-                        </select>
-                        <button
-                          type="button"
-                          onClick={() => handlePrintOrders([o])}
-                          className="rounded-lg border border-[#E6D5CC] px-3 py-1.5 hover:bg-[#F8F1EC] cursor-pointer"
-                        >
-                          Print Slip
-                        </button>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => handlePrintOrders([o])}
+                            className="rounded-lg border border-[#E6D5CC] px-3 py-1.5 hover:bg-[#F8F1EC] cursor-pointer"
+                          >
+                            Print Slip
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1210,20 +1461,20 @@ export default function AdminDashboardPage() {
               </h2>
               {customers.length === 0 ? (
                 <p className="text-sm text-[#6E5659]">
-                  No registered customers found yet. Customers who sign up will appear
-                  here automatically.
+                  No registered customers found yet. Customers who sign up will
+                  appear here automatically.
                 </p>
               ) : (
                 <div className="divide-y divide-[#E6D5CC]/60 text-xs">
                   {customers.map((c) => (
                     <div
-                      key={c.email}
+                      key={String(c.id ?? c.email)}
                       className="py-3 flex items-center justify-between gap-4"
                     >
                       <div>
                         <p className="font-semibold text-sm">{c.full_name}</p>
                         <p className="text-[#6E5659]">
-                          {c.email} · Role: {c.role}
+                          {c.email} · Role: {c.role ?? "customer"}
                         </p>
                       </div>
                       <button
@@ -1250,7 +1501,10 @@ export default function AdminDashboardPage() {
               <h2 className="font-serif text-2xl text-[#4A0E17]">
                 Coupons &amp; Discounts
               </h2>
-              <form onSubmit={handleAddCoupon} className="flex flex-wrap gap-3 text-xs">
+              <form
+                onSubmit={handleAddCoupon}
+                className="flex flex-wrap gap-3 text-xs"
+              >
                 <input
                   required
                   value={cCode}
@@ -1286,9 +1540,12 @@ export default function AdminDashboardPage() {
                     className="flex items-center justify-between rounded-xl border border-[#E6D5CC] p-3.5"
                   >
                     <div>
-                      <p className="font-bold text-sm text-[#4A0E17]">{c.code}</p>
+                      <p className="font-bold text-sm text-[#4A0E17]">
+                        {c.code}
+                      </p>
                       <p className="text-[#6E5659]">
-                        {c.discountPercent}% OFF · Min order {formatBDT(c.minOrder)}
+                        {c.discountPercent}% OFF · Min order{" "}
+                        {formatBDT(c.minOrder)}
                       </p>
                     </div>
                     <button
@@ -1396,7 +1653,8 @@ export default function AdminDashboardPage() {
               </h2>
               {inquiries.length === 0 ? (
                 <p className="text-sm text-[#6E5659]">
-                  No contact messages yet. Submissions from /contact appear here live.
+                  No contact messages yet. Submissions from /contact appear here
+                  live.
                 </p>
               ) : (
                 <div className="space-y-3 text-xs">
@@ -1406,7 +1664,9 @@ export default function AdminDashboardPage() {
                       className="rounded-xl border border-[#E6D5CC] bg-[#FDFBF9] p-4 space-y-1.5"
                     >
                       <div className="flex justify-between">
-                        <p className="font-bold text-sm text-[#4A0E17]">{inq.subject}</p>
+                        <p className="font-bold text-sm text-[#4A0E17]">
+                          {inq.subject}
+                        </p>
                         <span className="text-[#6E5659]">{inq.date}</span>
                       </div>
                       <p className="text-[#6E5659]">
@@ -1419,7 +1679,9 @@ export default function AdminDashboardPage() {
                           type="button"
                           onClick={() => {
                             const next = inquiries.map((x) =>
-                              x.id === inq.id ? { ...x, resolved: !x.resolved } : x
+                              x.id === inq.id
+                                ? { ...x, resolved: !x.resolved }
+                                : x
                             );
                             setInquiries(next);
                             localStorage.setItem(
@@ -1447,7 +1709,9 @@ export default function AdminDashboardPage() {
               </h2>
               <p className="text-sm text-[#6E5659]">
                 Total Recorded Revenue:{" "}
-                <strong className="text-[#4A0E17]">{formatBDT(totalSales)}</strong>{" "}
+                <strong className="text-[#4A0E17]">
+                  {formatBDT(totalSales)}
+                </strong>{" "}
                 across <strong>{displayOrders.length}</strong> orders.
               </p>
               <div className="flex flex-wrap gap-3">
@@ -1475,24 +1739,36 @@ export default function AdminDashboardPage() {
               onSubmit={handleSaveSettings}
               className="rounded-2xl border border-[#E6D5CC] bg-white p-6 space-y-4 max-w-2xl text-sm"
             >
-              <h2 className="font-serif text-2xl text-[#4A0E17]">Store Settings</h2>
+              <h2 className="font-serif text-2xl text-[#4A0E17]">
+                Store Settings
+              </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs text-[#6E5659] mb-1">Store Phone</label>
+                  <label className="block text-xs text-[#6E5659] mb-1">
+                    Store Phone
+                  </label>
                   <input
                     value={settingsDraft.storePhone}
                     onChange={(e) =>
-                      setSettingsDraft({ ...settingsDraft, storePhone: e.target.value })
+                      setSettingsDraft({
+                        ...settingsDraft,
+                        storePhone: e.target.value,
+                      })
                     }
                     className="w-full rounded-lg border border-[#E6D5CC] px-3 py-2"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#6E5659] mb-1">Store Email</label>
+                  <label className="block text-xs text-[#6E5659] mb-1">
+                    Store Email
+                  </label>
                   <input
                     value={settingsDraft.storeEmail}
                     onChange={(e) =>
-                      setSettingsDraft({ ...settingsDraft, storeEmail: e.target.value })
+                      setSettingsDraft({
+                        ...settingsDraft,
+                        storeEmail: e.target.value,
+                      })
                     }
                     className="w-full rounded-lg border border-[#E6D5CC] px-3 py-2"
                   />
